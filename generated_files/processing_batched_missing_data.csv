@@ -327,7 +327,7 @@ Timestamp,ProcessNumber,BatchNumber,Reason
 2025-12-15T09:25:41.476Z,BULK-00295,2023/2024-9-4103-GT-016 LIGHT,"Missing input cost or hedge level (Bulking)"
 2025-12-15T09:25:41.477Z,BULK-00295,2023/2024-35-5977,"Missing input cost or hedge level (Bulking)"
 2025-12-15T09:25:41.479Z,BULK-00295,2023/2024-DS-SPGP-80795-38,"Missing input cost or hedge level (Bulking)"
-2025-12-15T09:25:41.480Z,BULK-00295,PC-00057-BELOW SCREEN 14,"Missing input cost or hedge level (Bulking)"
+2025-12-15T09:25:41.480Z,BULK-00295,PC-00057-BELOW SCREEN 14,"Missingit remote set-url origin https://github.com/codingBryan/cobra2.0.gitg input cost or hedge level (Bulking)"
 2025-12-15T09:25:41.835Z,CS-00539,BULK-00291-GRINDER L,"Missing input cost or hedge level"
 2025-12-15T09:25:42.205Z,REBAG00019,CS-00487-AB,"Missing input cost or hedge level"
 2025-12-15T09:25:42.582Z,REBAG00020,CS-00525-GRINDER L,"Missing input cost or hedge level"

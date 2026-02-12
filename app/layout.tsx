@@ -1,18 +1,18 @@
-import type { Metadata } from "next";// 1. Remove this import
-// import { Geist, Geist_Mono } from "next/font/google";
-
-// 2. Add this import
+import type { Metadata } from "next";
 import localFont from "next/font/local";
+import "./globals.css";
 
-// 3. Configure local fonts
+// Optimization: Using the single variable font file ([wght]) avoids 
+// loading multiple static files, reducing fetch time and network overhead.
 const geistSans = localFont({
-  src: "./fonts/GeistVF.woff",
+  src: "./fonts/Geist[wght].woff2",
   variable: "--font-geist-sans",
   weight: "100 900",
 });
 
+// Remove this block if you do not have the Mono font file
 const geistMono = localFont({
-  src: "./fonts/GeistMonoVF.woff",
+  src: "./fonts/Geist[wght].woff2", // Ensure this file exists in your fonts folder
   variable: "--font-geist-mono",
   weight: "100 900",
 });
@@ -24,7 +24,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      {/* 4. Use the variables as before */}
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         {children}
       </body>
