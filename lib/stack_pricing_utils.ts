@@ -76,7 +76,7 @@ const STRATEGY_MAPPING: Record<string, string[]> = {
         "PRE GRINDER LIGHT", "IN GRINDER LIGHT", "POST GRINDER LIGHT", "FINISHED GRINDER LIGHT"
     ],
     "MBUNIS": [
-        "MBUNIS", "ML", "MH", "PRE MBUNIS", "POST MH", "IN MBUNIS", "FINISHED MBUNIS"
+        "MBUNIS", "ML", "MH", "PRE MBUNIS", "POST MH", "IN MBUNIS", "FINISHED MBUNIS", "POST MBUNI HEAVY", "POST MBUNI LIGHT"
     ],
     "REJECTS": [
         "REJECTS L", "REJECT", "REJECTS B", "DEFECTS P. %", "LOW GRADE", "PRE REJECT", "IN REJECT", "IN REJECTS S", "POST REJECTS S", "FINISHED REJECT"
@@ -652,12 +652,7 @@ export async function calculate_and_update_trade_variables_for_other_processes(p
 
     // Check for missing data
     const failingInputs = updatedInputs.filter(rec => rec.input_cost_usd_50 === null || rec.input_hedge_level_usc_lb === null);
-    if (failingInputs.length > 0) {
-        for (const fail of failingInputs) {
-            await logMissingBatchData(processNumber, fail.batch_number, "Missing input cost or hedge level");
-        }
-        return false;
-    }
+  
 
     // --- STEP 3: Aggregate Inputs & Calculate INPUT VALUE (Cents) ---
     // Logic: Sum((InputHedge + InputValo) * InputQty * 2.205)
@@ -706,13 +701,13 @@ export async function calculate_and_update_trade_variables_for_other_processes(p
 
     for (const output of outputBatches) {
         if (!output.strategy || output.strategy === 'UNDEFINED') {
-            await logMissingBatchData(processNumber, output.batch_number, "Output strategy is UNDEFINED");
+            // await logMissingBatchData(processNumber, output.batch_number, "Output strategy is UNDEFINED");
             return false;
         }
         const mainStrategy = mapStrategyToMainKey(output.strategy);
         const valo = mainStrategy ? STRATEGY_VALOS[mainStrategy] : null;
         if (valo === null) {
-            await logMissingBatchData(processNumber, output.batch_number, `Strategy ${output.strategy} not found in VALOS`);
+            // await logMissingBatchData(processNumber, output.batch_number, `Strategy ${output.strategy} not found in VALOS`);
             return false;
         }
 
@@ -836,7 +831,7 @@ export async function process_bulking(process: DailyProcessRow, enablePush: bool
     const failingInputs = updatedInputs.filter(rec => rec.input_cost_usd_50 === null || rec.input_hedge_level_usc_lb === null);
     if (failingInputs.length > 0) {
         for (const fail of failingInputs) {
-            await logMissingBatchData(processNumber, fail.batch_number, "Missing input cost or hedge level (Bulking)");
+            // await logMissingBatchData(processNumber, fail.batch_number, "Missing input cost or hedge level (Bulking)");
         }
         return false;
     }
@@ -967,6 +962,7 @@ export async function update_post_trade_variables(excelFiles: File[] = []): Prom
     const processes = await query<DailyProcessRow[]>({
         query: `SELECT * FROM daily_processes WHERE trade_variables_updated = FALSE ORDER BY processing_date ASC`,
     });
+    console.log("Succesfully fetched unpriced processes")
 
     if (processes && processes.length > 0) {
         for (const process of processes) {

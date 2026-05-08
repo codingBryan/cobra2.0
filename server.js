@@ -21,6 +21,6 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   }).listen(8443, (err) => {
     if (err) throw err;
-    console.log('> Ready on https://localhost:443');
+    console.log('> Ready on https://localhost:8443');
   });
 });

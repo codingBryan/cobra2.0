@@ -35,14 +35,14 @@ export async function GET() {
 const FILE_FIELD_NAME = 'ghost_batches_file';
 
 export async function POST(request: NextRequest) {
+
     console.log(`[API] Received request to update trade variables from CSV.`);
-    
     try {
         const formData = await request.formData();
         const file = formData.get(FILE_FIELD_NAME);
-        const misc_file = formData.get("misc_file") as File;
+        // const misc_file = formData.get("misc_file") as File;
 
-        if (!file || !(file instanceof File) || !misc_file || !(misc_file instanceof File)) {
+        if (!file || !(file instanceof File)) {
             return NextResponse.json({ 
                 success: false, 
                 message: `File upload failed. Expected '${FILE_FIELD_NAME}' file part.` 
