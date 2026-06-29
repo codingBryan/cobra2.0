@@ -2647,7 +2647,7 @@ function BatchHistoryView({ unit }: { unit: Unit }) {
         // OPTIMIZED: O(1) direct access instead of O(M) array reduction
         const totalOut = Number(selectedProcess.process.output_qty || 0);
         
-        const calcLoss = totalIn - totalOut;
+        const calcLoss = totalOut - totalIn;
 
         const mainOut = selectedProcess.allOutputs[0] || {};
         const outCost = mainOut.output_cost_usd_50 || mainOut.outrightPrice50kg;
@@ -2691,7 +2691,7 @@ function BatchHistoryView({ unit }: { unit: Unit }) {
                                     <div className="text-lg font-bold text-[#51534a]">{formatNumber(modalStats.totalOut)} <span className="text-xs font-normal">kg</span></div>
                                 </div>
                                 <div className="bg-white p-3 rounded shadow-sm border border-[#D6D2C4] text-center">
-                                    <div className="text-[10px] uppercase text-[#968C83] font-bold">Milling Loss</div>
+                                    <div className="text-[10px] uppercase text-[#968C83] font-bold">Milling Loss/Gain</div>
                                     <div className="text-lg font-bold text-[#B9975B]">{formatNumber(modalStats.calcLoss)} <span className="text-xs font-normal">kg</span></div>
                                 </div>
                                 <div className="p-3 rounded shadow-sm border text-center bg-[#A4DBE8]/20 border-[#007680]/30">
