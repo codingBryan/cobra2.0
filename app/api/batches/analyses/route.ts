@@ -355,7 +355,7 @@ export async function GET() {
     if (!pool) throw new Error("Database pool not initialized");
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM batch_analysis ORDER BY id DESC LIMIT 100`
+      `SELECT * FROM batch_analysis ORDER BY id DESC LIMIT 1000`
     );
 
     return NextResponse.json(rows, { status: 200 });

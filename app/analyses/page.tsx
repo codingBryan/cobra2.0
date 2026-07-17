@@ -688,7 +688,7 @@ export default function AnalysisDashboard() {
                 </div>
 
                 <div className="flex flex-row justify-between mt-4">
-                  <div className="grid grid-cols-4 gap-4 flex-1">
+                  <div className="grid grid-cols-5 gap-3 flex-1">
                     {[
                       { label: 'SCA Defect', val: formatVal(selectedAnalysis.sca_defect_count) },
                       { label: 'Moisture', val: `${formatVal(selectedAnalysis.moisture)}%` },
@@ -748,7 +748,7 @@ export default function AnalysisDashboard() {
                   <div className="flex-1 bg-white border border-[#D1CEC3] rounded-2xl p-4 shadow-sm flex flex-col min-h-0">
                     <div className="flex items-center gap-2 mb-0 shrink-0">
                       <Activity className="w-4 h-4 text-[#D97706]" />
-                      <h3 className="font-bold text-sm">Class Tracking</h3>
+                      <h3 className="font-bold text-sm">Defects by Screensize Tracking</h3>
                     </div>
                     <div className="flex-1 w-full min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
