@@ -207,7 +207,8 @@ export default function AuctionAnalysis() {
     formData.append('file', uploadFile);
 
     try {
-      const response = await fetch('/api/upload_confirmed_purchases', {
+      const upload_url = process.env.NEXT_PUBLIC_COBRA_MICROSERVICE_URL + '/api/upload_confirmed_purchases'
+      const response = await fetch(upload_url,{
         method: 'POST',
         body: formData,
       });
