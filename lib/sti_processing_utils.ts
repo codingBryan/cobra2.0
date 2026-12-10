@@ -945,6 +945,9 @@ export async function getProcessDetails(
     if (allRows.length === 0) {
       return { processes: [], total_input_quantity: 0, total_output_quantity: 0, total_milling_loss: 0, total_processing_loss: 0 };
     }
+    if (!allRows.some(r => r['Process Date'] !== undefined)) {
+      console.warn(`[getProcessDetails] No "Process Date" column found in the Processing Analysis sheet — the weekly Processing Activities rollup will only use Receipt Date. Columns seen: ${Object.keys(allRows[0]).join(', ')}`);
+    }
   } catch (error: any) {
     console.error(`[getProcessDetails] File parsing error: ${error.message}`);
     throw error;
@@ -972,6 +975,7 @@ export async function getProcessDetails(
         process_type: row['Process Name'] || 'N/A',
         instructed_date: row['Issue Date'],
         processing_date: row['Receipt Date'],
+        process_date: row['Process Date'] ?? null,
         input_item_names: {},
         input_batches: {},
         output_item_names: {},
@@ -987,6 +991,7 @@ export async function getProcessDetails(
 
     // 2. Grab the reference to the object so we can update its totals
     const process_object = processMap.get(processNo);
+    if (!process_object.process_date && row['Process Date']) process_object.process_date = row['Process Date'];
 
     // 3. Process Input Quantities
     const inputQty = (typeof row['Qty.'] === 'number') ? row['Qty.'] : parseFloat(row['Qty.'] || '0');
@@ -1551,23 +1556,6 @@ export async function debit_credit_processing(
   return new_activity_list;
 }
 
-// Row shape for the weekly_process_summary output/loss aggregation query (daily_processes only —
-// see the note on process_instructions below for why input can't be sourced from this table).
-interface WeeklyProcessAggRow extends RowDataPacket {
-  process_number: string;
-  process_type: string;
-  input_qty: number;
-  output_qty: number;
-}
-
-// Ledger row: every instructed process, complete or not (see process_instructions below).
-interface ProcessInstructionRow extends RowDataPacket {
-  process_number: string;
-  instructed_date: string | Date;
-  process_type: string;
-  input_qty: number;
-}
-
 /**
  * Returns the week string ("YYYY-Www") for a date, for weeks that run Monday-Saturday (not the
  * standard ISO Monday-Sunday) — matches weekly_process_summary.calendar_week's format (e.g.
@@ -1591,133 +1579,134 @@ function getISOWeekString(input: Date | string): string {
 }
 
 /**
- * Recomputes and upserts weekly_process_summary for every week (Mon-Sat) touched by this
- * batch's instructed_date values.
- *
- * Per (calendar_week, process_type) — the week is always the week the process was INSTRUCTED,
- * and both sides of the comparison are about that same cohort of processes, regardless of how
- * long they take to actually finish:
- *  - input_weight  = sum of input_qty for every process instructed that week, complete or not.
- *    IMPORTANT: this can't be read from daily_processes — debit_credit_processing only inserts a
- *    process there once it has a processing_date AND output batches, so a process that was
- *    instructed but not yet completed never lands in daily_processes at all. Instead this is
- *    sourced from `process_instructions`, a small ledger upserted (by process_number) from the raw
- *    parsed upload on every run, so it accumulates every instructed process ever seen regardless of
- *    completion, without double-counting a process re-seen across multiple uploads.
- *  - output_weight = sum of output_qty from daily_processes for those SAME process_numbers (looked up
- *                    by process_number, not by week), whenever they eventually complete — even if that
- *                    lands in a later calendar week than the one they were instructed in.
- *  - processing_loss = (sum of input_qty) - (sum of output_qty) across that same completed subset,
- *                    so input and output are always compared apples-to-apples for that cohort.
- *
- * Existing rows for a (week, process_type) are overwritten with the freshly recomputed totals.
+ * Converts an Excel/JSON date value to a local 'YYYY-MM-DD' string (null if missing/invalid).
+ * Nudged +12h first, same as the rest of this file, so the UTC-midnight anchoring of parsed
+ * Excel dates can't roll the calendar day back in timezones behind UTC.
+ */
+function toLocalDateString(value: Date | string | number | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  let d: Date | null = null;
+  if (value instanceof Date) {
+    d = new Date(value.getTime());
+  } else if (typeof value === 'number') {
+    // Excel serial date (1900 date system) -> UTC midnight, same anchoring cellDates gives
+    d = new Date(Math.round((value - 25569) * 86400 * 1000));
+  } else {
+    const s = String(value).trim();
+    const dayFirst = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); // 26/10/2026 -> day first
+    if (dayFirst) {
+      d = new Date(Date.UTC(Number(dayFirst[3]), Number(dayFirst[2]) - 1, Number(dayFirst[1])));
+    } else {
+      d = new Date(s);
+    }
+  }
+  if (!d || isNaN(d.getTime())) return null;
+  d.setTime(d.getTime() + (12 * 60 * 60 * 1000));
+  return formatDateForMySQL(d);
+}
+
+/**
+ * Rebuilds weekly_process_summary for LAST WEEK (the last full Monday-Sunday before today; if
+ * today is a Sunday, the week ending today) from the uploaded Processing Analysis data:
+ *  1. last_week_activity = Process No. of every process whose Receipt Date is in that week.
+ *  2. issued_last_week   = Process No. of every process whose Process Date is in that week.
+ *  3. Every process in issued_last_week that isn't already in last_week_activity is added to it.
+ *  4. For the processes in last_week_activity, grouped by process type:
+ *       input_weight  = sum of all their input quantities
+ *       output_weight = sum of all their output quantities, whether or not the process is complete
+ *       processing_loss = input - output over the COMPLETE processes only (received AND with output)
+ * The week is labelled with the ISO week of that Monday. That week's rows are replaced on every
+ * upload; other weeks' rows are left alone, so weekly_process_summary keeps one set of rows per week.
  */
 export async function updateWeeklyProcessSummary(processSummary: ProcessSummary): Promise<void> {
   try {
-    const processes = (processSummary.processes || []).filter(p => p.instructed_date && p.process_number);
+    const processes = (processSummary.processes || []).filter(p => p.process_number !== undefined && p.process_number !== null);
     if (processes.length === 0) {
-      console.log("[Weekly Summary] No instructed dates in this batch — skipping.");
+      console.log("[Weekly Summary] No processes in this batch — skipping.");
       return;
     }
 
-    // --- Step 1: upsert every instructed process from this batch into the ledger (dedup by process_number). ---
-    const ledgerValues = processes.map(p => {
-      // XLSX (cellDates: true) anchors parsed dates at UTC midnight, but formatDateForMySQL reads
-      // LOCAL date parts — in timezones behind UTC that rolls the calendar day back by one. Nudge by
-      // +12h first, same fix debit_credit_processing applies before writing daily_processes.instructed_date.
-      const instructedDate = new Date(p.instructed_date!);
-      instructedDate.setTime(instructedDate.getTime() + (12 * 60 * 60 * 1000));
-      const totalInput = Object.values(p.input_item_names || {}).reduce((sum, qty) => sum + (parseSafeFloat(qty)), 0);
-      return [String(p.process_number), p.process_type || 'N/A', formatDateForMySQL(instructedDate), totalInput];
-    });
+    // --- Last full Monday-Sunday window ---
+    const today = new Date();
+    const windowEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    windowEnd.setDate(windowEnd.getDate() - (windowEnd.getDay() === 0 ? 0 : windowEnd.getDay())); // back to the Sunday on/before today
+    const windowStart = new Date(windowEnd);
+    windowStart.setDate(windowStart.getDate() - 6);
+    const startStr = formatDateForMySQL(windowStart);
+    const endStr = formatDateForMySQL(windowEnd);
+    const calendarWeek = getISOWeekString(windowStart);
+    const inWindow = (dateStr: string | null) => dateStr !== null && dateStr >= startStr && dateStr <= endStr;
 
-    await query<ResultSetHeader>({
-      query: `
-        INSERT INTO process_instructions (process_number, process_type, instructed_date, input_qty)
-        VALUES ?
-        ON DUPLICATE KEY UPDATE
-          process_type = VALUES(process_type),
-          instructed_date = VALUES(instructed_date),
-          input_qty = VALUES(input_qty)
-      `,
-      values: [ledgerValues],
-    });
-
-    const instructedDates = ledgerValues.map(v => new Date(v[2] as string));
-    // Pad by a day on each side: debit_credit_processing nudges stored dates by +12h before
-    // formatting, so the raw file date and the stored date can land a day apart at the boundary.
-    const minTime = Math.min(...instructedDates.map(d => d.getTime())) - 86400000;
-    const maxTime = Math.max(...instructedDates.map(d => d.getTime())) + 86400000;
-    const minDate = formatDateForMySQL(new Date(minTime));
-    const maxDate = formatDateForMySQL(new Date(maxTime));
-
-    type Agg = { inputWeight: number; outputWeight: number; completeInput: number; completeOutput: number };
-    const agg = new Map<string, Agg>(); // key: `${calendar_week}|${process_type}`
-    const ensureAgg = (key: string) => {
-      if (!agg.has(key)) agg.set(key, { inputWeight: 0, outputWeight: 0, completeInput: 0, completeOutput: 0 });
-      return agg.get(key)!;
-    };
-
-    // --- Step 2: input_weight — every instructed process for the affected weeks, from the ledger. ---
-    // Also remember which instructed week each process_number belongs to, so Step 3 can attribute
-    // that process's eventual output back to the week it was INSTRUCTED, not the week it finished.
-    const ledgerRows = await query<ProcessInstructionRow[]>({
-      query: `SELECT process_number, instructed_date, process_type, input_qty FROM process_instructions WHERE instructed_date BETWEEN ? AND ?`,
-      values: [minDate, maxDate],
-    });
-    const weekByProcessNumber = new Map<string, string>();
-    for (const row of ledgerRows || []) {
-      const week = getISOWeekString(row.instructed_date);
-      const key = `${week}|${row.process_type || 'N/A'}`;
-      ensureAgg(key).inputWeight += parseSafeFloat(row.input_qty);
-      weekByProcessNumber.set(row.process_number, week);
+    // --- Steps 1-3: build the process lists ---
+    const last_week_activity: string[] = [];
+    const issued_last_week: string[] = [];
+    const unparseableProcessDates: string[] = [];
+    for (const p of processes) {
+      const num = String(p.process_number);
+      if (inWindow(toLocalDateString(p.processing_date))) last_week_activity.push(num);   // Receipt Date
+      const processDateStr = toLocalDateString(p.process_date);                            // Process Date
+      if (inWindow(processDateStr)) issued_last_week.push(num);
+      else if (processDateStr === null && p.process_date) unparseableProcessDates.push(`${num} ("${String(p.process_date)}")`);
+    }
+    if (unparseableProcessDates.length > 0) {
+      console.warn(`[Weekly Summary] ${unparseableProcessDates.length} process(es) have a Process Date that couldn't be read as a date and were ignored: ${unparseableProcessDates.slice(0, 10).join(', ')}${unparseableProcessDates.length > 10 ? ', ...' : ''}`);
+    }
+    const alreadyInActivity = new Set(last_week_activity);
+    const addedFromIssued: string[] = [];
+    for (const num of issued_last_week) {
+      if (!alreadyInActivity.has(num)) {
+        last_week_activity.push(num);
+        alreadyInActivity.add(num);
+        addedFromIssued.push(num);
+      }
     }
 
-    // --- Step 3: output_weight / processing_loss — actual completed output for those SAME instructed
-    // processes (matched by process_number), however long they took to finish. ---
-    const processNumbers = (ledgerRows || []).map(r => r.process_number);
-    const completedRows = processNumbers.length > 0
-      ? await query<WeeklyProcessAggRow[]>({
-          query: `
-            SELECT process_number, process_type, input_qty, output_qty
-            FROM daily_processes
-            WHERE process_number IN (?) AND output_qty > 0
-          `,
-          values: [processNumbers],
-        })
-      : [];
-    for (const row of completedRows || []) {
-      const week = weekByProcessNumber.get(row.process_number);
-      if (!week) continue;
-      const type = row.process_type || 'N/A';
-      const outputQty = parseSafeFloat(row.output_qty);
-      const inputQty = parseSafeFloat(row.input_qty);
-      const a = ensureAgg(`${week}|${type}`);
-      a.outputWeight += outputQty;
-      a.completeInput += inputQty;
-      a.completeOutput += outputQty;
+    if (last_week_activity.length === 0) {
+      console.log(`[Weekly Summary] No processes dated ${startStr} to ${endStr} in this batch — leaving ${calendarWeek} untouched.`);
+      return;
     }
 
-    if (agg.size === 0) return;
+    // --- Step 4: group by process type and sum input / output ---
+    const activitySet = new Set(last_week_activity);
+    // input/output cover every process in last_week_activity; completeInput/completeOutput cover only the
+    // complete ones (received AND with output), and are what loss/gain is calculated from.
+    const byType = new Map<string, { input: number; output: number; completeInput: number; completeOutput: number }>();
+    for (const p of processes) {
+      if (!activitySet.has(String(p.process_number))) continue;
+      const type = p.process_type || 'N/A';
+      const totals = byType.get(type) ?? { input: 0, output: 0, completeInput: 0, completeOutput: 0 };
+      // Input/output are summed two ways (by item name and by batch); a row with a blank Item Name or a blank
+      // Batch No. only shows up in one of them, so take the larger so no quantity is dropped.
+      const input = Math.max(
+        Object.values(p.input_item_names || {}).reduce((s, q) => s + parseSafeFloat(q), 0),
+        Object.values(p.input_batches || {}).reduce((s, b) => s + parseSafeFloat(b?.quantity), 0)
+      );
+      const output = Math.max(
+        Object.values(p.output_item_names || {}).reduce((s, q) => s + parseSafeFloat(q), 0),
+        Object.values(p.output_batches || {}).reduce((s, b) => s + parseSafeFloat(b?.quantity), 0)
+      );
+      totals.input += input;
+      totals.output += output;
+      if (toLocalDateString(p.processing_date) !== null && output > 0) {
+        totals.completeInput += input;
+        totals.completeOutput += output;
+      }
+      byType.set(type, totals);
+    }
 
-    const insertValues = Array.from(agg.entries()).map(([key, a]) => {
-      const [calendar_week, process_type] = key.split('|');
-      return [calendar_week, process_type, a.inputWeight, a.outputWeight, a.completeInput - a.completeOutput];
-    });
+    const insertValues = Array.from(byType.entries()).map(([type, t]) => [calendarWeek, type, t.input, t.output, t.completeInput - t.completeOutput]);
 
+    // The whole week is recomputed, so clear it first (drops process types that no longer have activity).
+    await query<ResultSetHeader>({ query: `DELETE FROM weekly_process_summary WHERE calendar_week = ?`, values: [calendarWeek] });
     await query<ResultSetHeader>({
       query: `
         INSERT INTO weekly_process_summary (calendar_week, process_type, input_weight, output_weight, processing_loss)
         VALUES ?
-        ON DUPLICATE KEY UPDATE
-          input_weight = VALUES(input_weight),
-          output_weight = VALUES(output_weight),
-          processing_loss = VALUES(processing_loss)
       `,
       values: [insertValues],
     });
 
-    console.log(`[Weekly Summary] Upserted ${insertValues.length} (week, process_type) row(s).`);
+    console.log(`[Weekly Summary] ${calendarWeek} (${startStr} to ${endStr}): ${last_week_activity.length} process(es) (${issued_last_week.length} by Process Date, ${addedFromIssued.length} of them not yet received), ${insertValues.length} process type row(s).`);
   } catch (error) {
     // Never let this secondary aggregation break the main upload pipeline.
     console.error("[Weekly Summary] Failed to update weekly_process_summary:", error);

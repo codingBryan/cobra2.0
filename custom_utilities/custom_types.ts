@@ -143,6 +143,8 @@ export interface ProcessDetails {
   process_type: string;
   instructed_date: Date | null;
   processing_date: Date | null;
+  // "Process Date" column of the Processing Analysis sheet (used by the weekly Processing Activities rollup)
+  process_date?: Date | null;
   input_item_names: Record<string, number>;
   // --- MODIFIED: Changed to store BatchDetails object ---
   input_batches: Record<string, BatchDetails>;
