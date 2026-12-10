@@ -35,8 +35,8 @@ export async function GET() {
 const FILE_FIELD_NAME = 'ghost_batches_file';
 
 export async function POST(request: NextRequest) {
+
     console.log(`[API] Received request to update trade variables from CSV.`);
-    
     try {
         const formData = await request.formData();
         const file = formData.get(FILE_FIELD_NAME);
