@@ -22,6 +22,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import * as xlsx from 'xlsx';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Rectangle, LineChart, Line } from 'recharts';
 
 // --- Constants & Types ---
 type Unit = 'kg' | 'bag' | 'mt';
@@ -31,6 +32,15 @@ const CERTIFICATES_LIST = ["RFA", "CAFE", "EUDR"] as const;
 const PROJECTS_LIST = ["AAA", "AAA-RS", "NET ZERO"] as const;
 const CERT_FILTERS = [...CERTIFICATES_LIST, ...PROJECTS_LIST] as const;
 const TRACKER_FILTERS = ["ALL", ...CERT_FILTERS] as const;
+
+// Certified Stock Tracker charts: how many certificate holders get their own colour before the rest become "Other".
+const TRACKER_TOP_HOLDERS = 8;
+const TRACKER_HOLDER_COLORS = ["#007680", "#B9975B", "#51534a", "#A4DBE8", "#5B3427", "#97D700", "#E07A5F", "#6C8EAD"];
+const TRACKER_OTHER_COLOR = "#D6D2C4";
+
+// "Show CAFE only" mode: password required to switch it on or off, and where the choice is remembered.
+const CAFE_ONLY_PASSWORD = "le_mos_de_Pas";
+const CAFE_ONLY_STORAGE_KEY = "certification_position.cafe_only";
 
 type CertType = (typeof CERT_FILTERS)[number];
 type TrackerCertType = CertType | "ALL";
@@ -481,17 +491,18 @@ const Card = ({ children, className = "", variant = "default" }: { children: Rea
   );
 };
 
-const SectionCard = ({ title, subtitle, children, right }: { title: string; subtitle?: string; children?: React.ReactNode; right?: React.ReactNode; }) => {
+// Flex column card: give it `className="min-h-0"` (or flex-1) inside a height-constrained parent and its body shrinks/scrolls.
+const SectionCard = ({ title, subtitle, children, right, className = "" }: { title: string; subtitle?: string; children?: React.ReactNode; right?: React.ReactNode; className?: string; }) => {
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-[#F5F5F3] px-5 py-4">
+    <div className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${className}`}>
+      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-[#F5F5F3] px-4 py-2">
         <div>
           <div className="text-sm font-bold text-[#51534a]">{title}</div>
-          {subtitle ? <div className="mt-1 text-xs text-[#968C83]">{subtitle}</div> : null}
+          {subtitle ? <div className="text-[11px] text-[#968C83]">{subtitle}</div> : null}
         </div>
         {right}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col p-3">{children}</div>
     </div>
   );
 };
@@ -501,7 +512,7 @@ const Chip = ({ active, children, onClick }: { active?: boolean; children?: Reac
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full border px-4 py-1.5 text-sm font-bold transition ${
+      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
         active ? "border-[#007680] bg-[#007680] text-white" : "border-[#D6D2C4] bg-white text-[#968C83] hover:border-[#007680] hover:text-[#007680]"
       }`}
     >
@@ -620,17 +631,17 @@ const FileDropZone = ({
     );
 };
 
-function TrackerDonutChart({ data, unit }: { data: { name: string, value: number, color: string }[], unit: Unit }) {
+function TrackerDonutChart({ data, unit, emptyText = "No cooperative data available." }: { data: { name: string, value: number, color: string }[], unit: Unit, emptyText?: string }) {
   const total = data.reduce((sum, d) => sum + d.value, 0);
-  if (total === 0) return <div className="text-sm italic text-[#968C83]">No holder data available.</div>;
+  if (total === 0) return <div className="text-sm italic text-[#968C83]">{emptyText}</div>;
 
-  let currentOffset = 0; 
-  
+  let currentOffset = 0;
+
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="relative shrink-0 flex items-center justify-center h-[120px] w-[120px]">
-            <svg width="120" height="120" viewBox="0 0 42 42" className="overflow-visible -rotate-90">
-                <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#D6D2C4" strokeWidth="4" />
+    <div className="flex flex-col items-center gap-2">
+        <div className="relative shrink-0 flex items-center justify-center h-[96px] w-[96px]">
+            <svg width="96" height="96" viewBox="0 0 42 42" className="overflow-visible -rotate-90">
+                <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#D6D2C4" strokeWidth="7" />
                 {data.map((slice, i) => {
                     const percent = (slice.value / total) * 100;
                     const offset = currentOffset;
@@ -639,7 +650,7 @@ function TrackerDonutChart({ data, unit }: { data: { name: string, value: number
                         <circle 
                             key={i}
                             cx="21" cy="21" r="15.91549430918954" 
-                            fill="transparent" stroke={slice.color} strokeWidth="4" 
+                            fill="transparent" stroke={slice.color} strokeWidth="7"
                             strokeDasharray={`${percent} ${100 - percent}`} 
                             strokeDashoffset={offset}
                             className="transition-all duration-500 ease-in-out"
@@ -648,7 +659,7 @@ function TrackerDonutChart({ data, unit }: { data: { name: string, value: number
                 })}
             </svg>
         </div>
-        <div className="flex-1 space-y-2 max-h-[140px] overflow-y-auto pr-1">
+        <div className="w-full space-y-1.5 max-h-[96px] overflow-y-auto pr-1">
             {data.map((slice, i) => (
                 <div key={i} className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2 min-w-0">
@@ -669,6 +680,35 @@ function TrackerDonutChart({ data, unit }: { data: { name: string, value: number
 export default function CertificationsPage() {
   const [activeTab, setActiveTab] = useState<MainTab>('position');
   const [activeCert, setActiveCert] = useState<CertType>('RFA');
+
+  // "Show CAFE only": limits Executive Summary, Positions and Contracts to CAFE. Switching it either way needs the password.
+  const [cafeOnly, setCafeOnly] = useState(false);
+  const [cafePasswordPrompt, setCafePasswordPrompt] = useState<{ open: boolean; nextValue: boolean }>({ open: false, nextValue: false });
+  const [cafePasswordInput, setCafePasswordInput] = useState('');
+  const [cafePasswordError, setCafePasswordError] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(CAFE_ONLY_STORAGE_KEY) === 'true') setCafeOnly(true);
+    } catch { /* storage unavailable — default to off */ }
+  }, []);
+
+  useEffect(() => {
+    if (cafeOnly) setActiveCert('CAFE');
+  }, [cafeOnly]);
+
+  const submitCafePassword = () => {
+    if (cafePasswordInput !== CAFE_ONLY_PASSWORD) {
+      setCafePasswordError(true);
+      return;
+    }
+    const next = cafePasswordPrompt.nextValue;
+    setCafeOnly(next);
+    try { window.localStorage.setItem(CAFE_ONLY_STORAGE_KEY, String(next)); } catch { /* not persisted */ }
+    setCafePasswordPrompt({ open: false, nextValue: next });
+    setCafePasswordInput('');
+    setCafePasswordError(false);
+  };
   const [positionView, setPositionView] = useState<'true_position' | 'crop_year'>('true_position');
   const [positionRegions, setPositionRegions] = useState<Set<string>>(new Set()); 
   const [applyRegionToExecSummary, setApplyRegionToExecSummary] = useState(false);
@@ -1021,219 +1061,135 @@ export default function CertificationsPage() {
   
   const trackerTableColumns = useMemo(() => getTrackerColumns(trackerPrimaryCert, unit), [trackerPrimaryCert, unit]);
 
-  const trackerHolderRows = useMemo(() => {
-    const holders = trackerVisibleStocks.reduce<Record<string, number>>((acc, stock) => {
-      const holder = getTrackerHolderLabel(stock, trackerPrimaryCert);
-      acc[holder] = (acc[holder] || 0) + getEffectiveWeight(stock, trackerPrimaryCert);
+  // Cooperative concentration (donut): volume of the visible lots, grouped by cooperative.
+  const trackerCooperativeRows = useMemo(() => {
+    const coops = trackerVisibleStocks.reduce<Record<string, number>>((acc, stock) => {
+      const coop = displayText(stock.cooperative || stock.wet_mill || "Unspecified", "Unspecified");
+      acc[coop] = (acc[coop] || 0) + getEffectiveWeight(stock, trackerPrimaryCert);
       return acc;
     }, {});
 
-    return (Object.entries(holders) as [string, number][])
+    return (Object.entries(coops) as [string, number][])
       .map(([name, value]) => ({ name, value: asNumber(value) }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 6);
   }, [trackerVisibleStocks, trackerPrimaryCert]);
 
-  const trackerExpirySummary = useMemo(() => {
-    const result = {
-      totalWithExpiry: 0, expired: 0, within7: 0, within30: 0, within60: 0, within90: 0,
-      within120: 0, noExpiry: 0, nextExpiryLabel: "—", nextExpiryDays: null as number | null,
-      nextExpiryLot: "—", averageDays: null as number | null,
-    };
+  // Allocated kg per stock lot, per certificate (from the declarations).
+  const allocatedByStock = useMemo(() => {
+    const map = new Map<number, Record<string, number>>();
+    allocations.forEach(decl => {
+      const row = map.get(decl.stock_id) || {};
+      CERT_FILTERS.forEach(cert => {
+        const field = certToField(cert);
+        if (field) row[cert] = (row[cert] || 0) + asNumber((decl as any)[field]);
+      });
+      map.set(decl.stock_id, row);
+    });
+    return map;
+  }, [allocations]);
 
-    let totalDays = 0;
+  // Available (unallocated) kg of one lot for a certificate, or for a combination of certificates
+  // (combination: AAA volume if AAA/AAA-RS is involved, else purchased weight, minus the largest allocation).
+  const getStockAvailableKg = useCallback((stock: CertifiedStock, certs: CertType[]) => {
+    const weight = certs.length === 1
+      ? getEffectiveWeight(stock, certs[0])
+      : (certs.some(c => c === 'AAA' || c === 'AAA-RS') ? asNumber(stock.aaa_volume) : asNumber(stock.purchased_weight));
+    const alloc = allocatedByStock.get(stock.id) || {};
+    const allocated = Math.max(0, ...certs.map(c => alloc[c] || 0));
+    return Math.max(0, weight - allocated);
+  }, [allocatedByStock]);
 
-    trackerVisibleStocks.forEach((stock) => {
-      const expiryInfo = getTrackerDisplayedExpiry(stock, trackerPrimaryCert);
-      if (expiryInfo.days === null) {
-        result.noExpiry += 1;
-        return;
-      }
-      result.totalWithExpiry += 1;
-      totalDays += expiryInfo.days;
-      if (expiryInfo.days < 0) result.expired += 1;
-      else if (expiryInfo.days <= 7) result.within7 += 1;
-      else if (expiryInfo.days <= 30) result.within30 += 1;
-      else if (expiryInfo.days <= 60) result.within60 += 1;
-      else if (expiryInfo.days <= 90) result.within90 += 1;
-      else if (expiryInfo.days <= 120) result.within120 += 1;
+  // Groups { holder -> kg } into the top N holders plus "Other".
+  const topHoldersWithOther = (totals: Record<string, number>) => {
+    const ranked = Object.entries(totals).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const top = ranked.slice(0, TRACKER_TOP_HOLDERS).map(([name]) => name);
+    return { top, hasOther: ranked.length > TRACKER_TOP_HOLDERS };
+  };
 
-      if (result.nextExpiryDays === null || expiryInfo.days < result.nextExpiryDays) {
-        result.nextExpiryDays = expiryInfo.days;
-        result.nextExpiryLabel = expiryInfo.label;
-        result.nextExpiryLot = displayText(stock.lot);
-      }
+  // ALL view: one stacked bar per certificate (available volume), segmented by certificate holder.
+  const trackerCertStackChart = useMemo(() => {
+    const byCert: Record<string, Record<string, number>> = {};
+    const holderTotals: Record<string, number> = {};
+    CERT_FILTERS.forEach(cert => {
+      byCert[cert] = {};
+      trackerVisibleStocks.forEach(stock => {
+        if (!matchesTrackerCert(stock, cert)) return;
+        const kg = getStockAvailableKg(stock, [cert]);
+        if (kg <= 0) return;
+        const holder = getTrackerHolderLabel(stock, cert);
+        byCert[cert][holder] = (byCert[cert][holder] || 0) + kg;
+        holderTotals[holder] = (holderTotals[holder] || 0) + kg;
+      });
     });
 
-    if (result.totalWithExpiry > 0) {
-      result.averageDays = Number((totalDays / result.totalWithExpiry).toFixed(1));
-    }
+    const { top, hasOther } = topHoldersWithOther(holderTotals);
+    const keys = hasOther ? [...top, "Other"] : top;
+    const topSet = new Set(top);
+    const rows = CERT_FILTERS.map(cert => {
+      const row: Record<string, any> = { cert };
+      keys.forEach(k => { row[k] = 0; });
+      Object.entries(byCert[cert]).forEach(([holder, kg]) => {
+        const key = topSet.has(holder) ? holder : "Other";
+        row[key] += convertQty(kg, unit);
+      });
+      row.__top = [...keys].reverse().find(k => row[k] > 0) ?? null; // topmost visible segment gets the rounded corners
+      return row;
+    });
+    return { rows, keys };
+  }, [trackerVisibleStocks, getStockAvailableKg, unit]);
 
-    return result;
-  }, [trackerVisibleStocks, trackerPrimaryCert]);
+  // Pie: total available (unallocated) purchased volume per certificate, for the visible lots. Values in kg.
+  const trackerCertAvailableRows = useMemo(() => {
+    return CERT_FILTERS
+      .map((cert, i) => ({
+        name: cert as string,
+        value: trackerVisibleStocks.reduce((sum, stock) => (matchesTrackerCert(stock, cert) ? sum + getStockAvailableKg(stock, [cert]) : sum), 0),
+        color: TRACKER_HOLDER_COLORS[i % TRACKER_HOLDER_COLORS.length],
+      }))
+      .filter(row => row.value > 0)
+      .sort((a, b) => b.value - a.value);
+  }, [trackerVisibleStocks, getStockAvailableKg]);
+
+  // Line chart: volume purchased per recorded date (visible lots), ascending by date.
+  const trackerPurchasesOverTime = useMemo(() => {
+    const byDate: Record<string, number> = {};
+    trackerVisibleStocks.forEach(stock => {
+      const day = String(stock.recorded_date ?? "").trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+      byDate[day] = (byDate[day] || 0) + getEffectiveWeight(stock, trackerPrimaryCert);
+    });
+    return Object.keys(byDate)
+      .sort()
+      .map(day => ({ date: day, label: formatDateDisplay(day), value: convertQty(byDate[day], unit) }));
+  }, [trackerVisibleStocks, trackerPrimaryCert, unit]);
+
+  // Specific certificate(s) selected: one bar per certificate holder (available volume).
+  const trackerHolderBarChart = useMemo(() => {
+    if (trackerCerts.length === 0) return [];
+    const totals: Record<string, number> = {};
+    trackerVisibleStocks.forEach(stock => {
+      const kg = getStockAvailableKg(stock, trackerCerts as CertType[]);
+      if (kg <= 0) return;
+      const holder = getTrackerHolderLabel(stock, trackerPrimaryCert);
+      totals[holder] = (totals[holder] || 0) + kg;
+    });
+    const { top, hasOther } = topHoldersWithOther(totals);
+    const topSet = new Set(top);
+    const rows = top.map(holder => ({ holder, value: convertQty(totals[holder], unit) }));
+    if (hasOther) {
+      const otherKg = Object.entries(totals).filter(([h]) => !topSet.has(h)).reduce((s, [, v]) => s + v, 0);
+      rows.push({ holder: "Other", value: convertQty(otherKg, unit) });
+    }
+    return rows;
+  }, [trackerCerts, trackerVisibleStocks, trackerPrimaryCert, getStockAvailableKg, unit]);
+
 
   const trackerVisibleRecordCount = trackerVisibleStocks.length;
   const trackerVisibleDateLabel = formatRangeLabel(trackerDateStartFilter, trackerDateEndFilter);
   const trackerSelectedLabel = trackerCerts.length === 0 ? "All certifications" : trackerCerts.join(", ");
   const trackerVisibleRows = useMemo(() => trackerVisibleStocks.map((stock) => buildTrackerRow(stock, trackerPrimaryCert)), [trackerVisibleStocks, trackerPrimaryCert]);
 
-  const trackerAllocationSummary = useMemo(() => {
-    const summary: Record<string, { label: string, lotKg: number, expiredKg: number, lotCount: number, contractCount: number, allocatedKg: number, balanceKg: number }> = {
-      RFA: { label: "RFA", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      CAFE: { label: "CAFE", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      "NET ZERO": { label: "NET ZERO", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      EUDR: { label: "EUDR", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      AAA: { label: "AAA", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      "AAA/CP": { label: "AAA/CP", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-      "AAA-RS": { label: "AAA-RS", lotKg: 0, expiredKg: 0, lotCount: 0, contractCount: 0, allocatedKg: 0, balanceKg: 0 },
-    };
-
-    const visibleStockIds = new Set(trackerVisibleStocks.map(s => s.id));
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const isExpired = (dateStr?: string) => dateStr ? dateStr < todayStr : false;
-
-    trackerVisibleStocks.forEach(stock => {
-      const cafe = bool(stock.cafe_certified);
-      
-      if (bool(stock.rfa_certified)) { 
-          summary.RFA.lotCount++; 
-          const w = getEffectiveWeight(stock, 'RFA');
-          summary.RFA.lotKg += w; 
-          if (isExpired(stock.rfa_expiry_date)) summary.RFA.expiredKg += w;
-      }
-      if (cafe) { 
-          summary.CAFE.lotCount++; 
-          const w = getEffectiveWeight(stock, 'CAFE');
-          summary.CAFE.lotKg += w; 
-          if (isExpired(stock.cafe_expiry_date)) summary.CAFE.expiredKg += w;
-      }
-      if (bool(stock.netzero_project)) { 
-          summary["NET ZERO"].lotCount++; 
-          summary["NET ZERO"].lotKg += getEffectiveWeight(stock, 'NET ZERO'); 
-      }
-      if (bool(stock.eudr_certified)) { 
-          summary.EUDR.lotCount++; 
-          const w = getEffectiveWeight(stock, 'EUDR');
-          summary.EUDR.lotKg += w; 
-          if (isExpired(stock.eudr_expiry_date)) summary.EUDR.expiredKg += w;
-      }
-      
-      if (asNumber(stock.aaa_rs_volume) > 0) {
-         summary["AAA-RS"].lotCount++; 
-         summary["AAA-RS"].lotKg += asNumber(stock.aaa_rs_volume); 
-      }
-      
-      if (isPureAAA(stock)) {
-         if (cafe) { summary["AAA/CP"].lotCount++; summary["AAA/CP"].lotKg += getEffectiveWeight(stock, 'AAA'); }
-
-         else { summary.AAA.lotCount++; summary.AAA.lotKg += getEffectiveWeight(stock, 'AAA'); }
-      }
-    });
-
-    allocations.forEach(decl => {
-       if (!visibleStockIds.has(decl.stock_id)) return;
-       summary.RFA.allocatedKg += asNumber(decl.rfa_allocated_weight);
-       summary.CAFE.allocatedKg += asNumber(decl.cafe_allocated_weight);
-       summary["NET ZERO"].allocatedKg += asNumber(decl.netzero_allocated_weight);
-       summary.EUDR.allocatedKg += asNumber(decl.eudr_allocated_weight);
-       summary["AAA-RS"].allocatedKg += asNumber(decl.aaa_rs_allocated_weight);
-       
-       if (asNumber(decl.aaa_allocated_weight) > 0) {
-           if (asNumber(decl.cafe_allocated_weight) > 0) summary["AAA/CP"].allocatedKg += asNumber(decl.aaa_allocated_weight);
-           else summary.AAA.allocatedKg += asNumber(decl.aaa_allocated_weight);
-       }
-    });
-
-    const visibleContractIds = new Set(
-      allocations.filter(d => visibleStockIds.has(d.stock_id)).map(d => d.contract_id)
-    );
-    sales.forEach(sale => {
-      if (!visibleContractIds.has(sale.id)) return;
-      const certs = parseCerts(sale.certifications).map(c => c.toUpperCase());
-      if (certs.includes('RFA')) summary.RFA.contractCount++;
-      if (certs.includes('AAA-RS')) summary["AAA-RS"].contractCount++;
-      if (certs.includes('CAFE')) summary.CAFE.contractCount++;
-      if (certs.includes('NET ZERO')) summary["NET ZERO"].contractCount++;
-      if (certs.includes('EUDR')) summary.EUDR.contractCount++;
-      if (certs.includes('AAA') || certs.includes('AAA/CP') || certs.includes('CP')) {
-          if (certs.includes('AAA/CP') || certs.includes('CAFE') || certs.includes('CP')) summary["AAA/CP"].contractCount++;
-          else summary.AAA.contractCount++;
-      }
-    });
-
-    (Object.keys(summary) as Array<keyof typeof summary>).forEach(k => {
-       summary[k].balanceKg = summary[k].lotKg - summary[k].allocatedKg;
-    });
-
-    return summary;
-  }, [trackerVisibleStocks, sales, allocations]);
-
-  const trackerIntersectionCard = useMemo((): { label: string; lotKg: number; expiredKg: number; lotCount: number; contractCount: number; allocatedKg: number; balanceKg: number } | null => {
-    if (trackerCerts.length < 2) return null;
-
-    const visibleStockIds = new Set(trackerVisibleStocks.map(s => s.id));
-
-    const useAaaVolume = trackerCerts.includes("AAA") || trackerCerts.includes("AAA-RS");
-
-    let lotKg = 0;
-    const lotCount = trackerVisibleStocks.length;
-    trackerVisibleStocks.forEach(stock => {
-      lotKg += useAaaVolume ? asNumber(stock.aaa_volume) : asNumber(stock.purchased_weight);
-    });
-
-    let allocatedKg = 0;
-    allocations.forEach(decl => {
-      if (!visibleStockIds.has(decl.stock_id)) return;
-      
-      let maxDeclForCombo = 0;
-      trackerCerts.forEach(cert => {
-        const field = certToField(cert);
-        if (field) {
-            const val = asNumber((decl as any)[field]);
-            if (val > maxDeclForCombo) maxDeclForCombo = val;
-        }
-      });
-      allocatedKg += maxDeclForCombo;
-    });
-
-    const visibleContractIds = new Set(
-      allocations.filter(d => visibleStockIds.has(d.stock_id)).map(d => d.contract_id)
-    );
-    const selectedSet = new Set<string>(trackerCerts);
-    let contractCount = 0;
-    sales.forEach(sale => {
-      if (!visibleContractIds.has(sale.id)) return;
-      const certs = parseCerts(sale.certifications).map(c => c.toUpperCase());
-      if (certs.some(c => selectedSet.has(c))) contractCount++;
-    });
-
-    return {
-      label: trackerCerts.join(" + "),
-      lotKg,
-      expiredKg: 0,
-      lotCount,
-      contractCount,
-      allocatedKg,
-      balanceKg: lotKg - allocatedKg,
-    };
-  }, [trackerCerts, trackerVisibleStocks, allocations, sales]);
-
-  const renderAllocationCard = (label: string, bucket: { lotKg: number, expiredKg: number, lotCount: number, contractCount: number, allocatedKg: number, balanceKg: number }) => (
-    <div key={label} className="rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-4 flex flex-col h-full">
-      <div className="text-[11px] font-bold uppercase tracking-wider text-[#968C83]">{label}</div>
-      <div className="mt-2 text-2xl font-bold text-[#51534a]">{formatQty(bucket.lotKg, unit)} <span className="text-sm font-normal text-[#968C83]">{unitText(unit)}</span></div>
-      <div className="mt-auto space-y-1 text-xs text-[#51534a] pt-4">
-        <div className="flex items-center justify-between gap-2"><span>Stock lots</span><span className="font-bold">{bucket.lotCount}</span></div>
-        <div className="flex items-center justify-between gap-2"><span>Linked contracts</span><span className="font-bold">{bucket.contractCount}</span></div>
-        <div className="flex items-center justify-between gap-2"><span>allocated</span><span className="font-bold">{formatQty(bucket.allocatedKg, unit)}</span></div>
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#D6D2C4]/50 mt-1"><span>Balance</span><span className={`font-bold ${bucket.balanceKg >= 0 ? "text-[#007680]" : "text-[#B9975B]"}`}>{bucket.balanceKg > 0 ? "+" : ""}{formatQty(bucket.balanceKg, unit)}</span></div>
-        <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-red-500/80">Expired Volume</span>
-            <span className="font-bold text-red-500/80">{formatQty(bucket.expiredKg, unit)}</span>
-        </div>
-      </div>
-    </div>
-  );
 
   const openDeclarationConfig = (contractId: number) => {
       setDeclaringContractId(contractId);
@@ -1649,7 +1605,10 @@ export default function CertificationsPage() {
     return sales.filter(sale => {
       const reqWeight = Number(String(sale.weight_kilos || sale.weight || sale.SMT || 0).replace(/,/g, ''));
       const reqCerts = parseCerts(sale.certifications);
-      
+
+      // Show CAFE only: hide contracts that don't require CAFE
+      if (cafeOnly && !reqCerts.some(c => c.toUpperCase().includes('CAF'))) return false;
+
       // Check if EVERY required cert has met the volume
       let isFullyAllocated = reqCerts.length > 0;
       if (reqCerts.length === 0) {
@@ -1681,7 +1640,7 @@ export default function CertificationsPage() {
 
       return true;
     });
-  }, [sales, contractSearch, showallocatedContracts, contractFilterClient, contractFilterRegion, contractFilterBlend, contractFilterShipMonth, contractAllocationStats]);
+  }, [sales, contractSearch, showallocatedContracts, contractFilterClient, contractFilterRegion, contractFilterBlend, contractFilterShipMonth, contractAllocationStats, cafeOnly]);
 
   const uniqueClients = useMemo(() => {
       const clients = sales.map(s => s.client).filter(Boolean) as string[];
@@ -1717,8 +1676,11 @@ export default function CertificationsPage() {
         .filter(c => c !== 'UNCERTIFIED'); 
       
       const combo = certs.length > 0 ? certs.sort().join(', ') : 'UNCERTIFIED';
-      
+
       if (combo === 'UNCERTIFIED') return;
+
+      // Show CAFE only: keep just the contracts whose certificates mention CAF
+      if (cafeOnly && !combo.includes('CAF')) return;
 
       if (!summaryMap.has(combo)) {
         summaryMap.set(combo, { combo, sold: 0, allocated: 0, pending: 0, available: 0 });
@@ -1833,7 +1795,7 @@ export default function CertificationsPage() {
     return Array.from(summaryMap.values())
       .map(r => ({ ...r, net: r.available - r.pending }))
       .sort((a, b) => a.combo.localeCompare(b.combo));
-  }, [sales, enhancedStocks, positionView, positionRegions, applyRegionToExecSummary]);
+  }, [sales, enhancedStocks, positionView, positionRegions, applyRegionToExecSummary, cafeOnly]);
 
 
   // ⚡ ENHANCED POSITION TABLE GENERATOR
@@ -1860,7 +1822,8 @@ export default function CertificationsPage() {
 
     let totalStockKg = 0;
     let totalShortsKg = 0;
-    let totalSupplyChainKg = 0; 
+    let totalSupplyChainKg = 0;
+    let totalDeclaredKg = 0;
     const monthsSet = new Set<string>();
 
     const today = new Date();
@@ -1922,8 +1885,10 @@ export default function CertificationsPage() {
             allocatedWeight = field ? asNumber(stock[field as keyof CertifiedStock]) : 0;
         }
 
-        const weight = Math.max(0, rawWeight - allocatedWeight); 
-        if (weight <= 0) return; 
+        totalDeclaredKg += Math.max(0, allocatedWeight);
+
+        const weight = Math.max(0, rawWeight - allocatedWeight);
+        if (weight <= 0) return;
 
         unifiedRecord.available += weight;
         totalStockKg += weight; 
@@ -1980,7 +1945,8 @@ export default function CertificationsPage() {
       uniqueMonths: sortedMonths,
       kpis: {
         stock: totalStockKg,
-        supplyChainStock: totalSupplyChainKg, 
+        supplyChainStock: totalSupplyChainKg,
+        declared: totalDeclaredKg,
         shorts: totalShortsKg,
         net: totalStockKg - totalShortsKg
       }
@@ -2014,7 +1980,7 @@ export default function CertificationsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#D6D2C4] font-sans text-[#51534a] md:p-1 relative">
+    <div className="h-screen overflow-hidden bg-[#D6D2C4] font-sans text-[#51534a] relative">
       
       {/* --- TOAST NOTIFICATION --- */}
       <div className={`fixed bottom-6 right-6 z-[100] transition-all duration-300 transform ${toast.show ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0 pointer-events-none'}`}>
@@ -2676,27 +2642,78 @@ export default function CertificationsPage() {
         </div>
       )}
 
-      <div className="max-w-[1400px] mx-auto space-y-6 p-4 md:p-6">
-        
+      {cafePasswordPrompt.open && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onClick={() => setCafePasswordPrompt(p => ({ ...p, open: false }))}>
+          <form
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => { e.preventDefault(); submitCafePassword(); }}
+          >
+            <h3 className="text-lg font-bold text-[#51534a]">
+              {cafePasswordPrompt.nextValue ? 'Turn on "Show CAFE only"' : 'Turn off "Show CAFE only"'}
+            </h3>
+            <p className="mt-1 text-sm text-[#968C83]">Enter the password to apply this change.</p>
+            <input
+              type="password"
+              autoFocus
+              value={cafePasswordInput}
+              onChange={(e) => { setCafePasswordInput(e.target.value); setCafePasswordError(false); }}
+              className={`mt-4 w-full rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#007680] ${cafePasswordError ? 'border-red-400' : 'border-[#D6D2C4]'}`}
+              placeholder="Password"
+            />
+            {cafePasswordError && <p className="mt-2 text-xs font-medium text-red-500">Incorrect password.</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setCafePasswordPrompt(p => ({ ...p, open: false }))} className="rounded-lg border border-[#D6D2C4] bg-white px-4 py-2 text-sm font-bold text-[#51534a]">
+                Cancel
+              </button>
+              <button type="submit" className="rounded-lg bg-[#007680] px-4 py-2 text-sm font-bold text-white shadow-sm">
+                Apply
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <div className="max-w-[1400px] mx-auto flex h-full flex-col gap-3 px-4 py-3">
+
         {/* --- HEADER --- */}
-        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-[#51534a] flex items-center gap-2">
-              <div className="w-8 h-8 bg-[#007680] rounded-lg flex items-center justify-center text-white">
-                <ShieldCheck size={18} />
+        <header className="flex shrink-0 flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h1 className="text-xl font-bold text-[#51534a] flex items-center gap-2">
+              <div className="w-7 h-7 bg-[#007680] rounded-lg flex items-center justify-center text-white">
+                <ShieldCheck size={16} />
               </div>
               Certification Position
             </h1>
-            <p className="text-[#968C83] text-sm mt-1">Certification, Tracker, Contracts & allocations</p>
+            <p className="hidden lg:block text-[#968C83] text-xs">Certification, Tracker, Contracts & allocations</p>
           </div>
           
           <div className="flex items-center gap-2">
+            <label
+              className={`flex items-center gap-2 px-3 h-9 rounded-lg border shadow-sm cursor-pointer select-none text-sm font-bold transition-colors ${
+                cafeOnly ? 'bg-[#007680] border-[#007680] text-white' : 'bg-white border-[#968C83]/20 text-[#51534a] hover:bg-[#D6D2C4]/30'
+              }`}
+              title="Password required to change"
+            >
+              <input
+                type="checkbox"
+                checked={cafeOnly}
+                onChange={(e) => {
+                  setCafePasswordPrompt({ open: true, nextValue: e.target.checked });
+                  setCafePasswordInput('');
+                  setCafePasswordError(false);
+                }}
+                className="w-4 h-4 accent-[#B9975B]"
+              />
+              Show CAFE only
+            </label>
+
             <div className="flex items-center bg-white p-1 rounded-lg border border-[#968C83]/20 shadow-sm">
               {(['kg', 'bag', 'mt'] as Unit[]).map((u) => (
                 <button
                   key={u}
                   onClick={() => setUnit(u)}
-                  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
+                  className={`px-3 py-1 rounded-md text-sm font-medium transition-all ${
                     unit === u ? 'bg-[#007680] text-white shadow-sm' : 'text-[#968C83] hover:bg-[#D6D2C4]/30'
                   }`}
                 >
@@ -2705,17 +2722,17 @@ export default function CertificationsPage() {
               ))}
             </div>
 
-            <button onClick={() => setIsUploadPanelOpen(true)} className="flex items-center justify-center w-10 h-10 bg-[#007680] text-white rounded-lg hover:bg-[#007680]/90 shadow-sm" title="Add / Upload Records">
+            <button onClick={() => setIsUploadPanelOpen(true)} className="flex items-center justify-center w-9 h-9 bg-[#007680] text-white rounded-lg hover:bg-[#007680]/90 shadow-sm" title="Add / Upload Records">
               <Plus size={20} />
             </button>
           </div>
         </header>
 
         {/* --- MAIN NAVIGATION --- */}
-        <div className="flex gap-2 border-b border-[#968C83]/30 overflow-x-auto">
+        <div className="flex shrink-0 gap-2 border-b border-[#968C83]/30 overflow-x-auto">
           <button
             onClick={() => setActiveTab('position')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
               activeTab === 'position' ? 'border-[#007680] text-[#007680]' : 'border-transparent text-[#968C83] hover:text-[#51534a] hover:border-[#968C83]/30'
             }`}
           >
@@ -2724,7 +2741,7 @@ export default function CertificationsPage() {
           
           <button
             onClick={() => setActiveTab('contracts')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
               activeTab === 'contracts' ? 'border-[#007680] text-[#007680]' : 'border-transparent text-[#968C83] hover:text-[#51534a] hover:border-[#968C83]/30'
             }`}
           >
@@ -2733,7 +2750,7 @@ export default function CertificationsPage() {
 
           <button
             onClick={() => setActiveTab('tracker')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
               activeTab === 'tracker' ? 'border-[#007680] text-[#007680]' : 'border-transparent text-[#968C83] hover:text-[#51534a] hover:border-[#968C83]/30'
             }`}
           >
@@ -2742,7 +2759,7 @@ export default function CertificationsPage() {
           
           <button
             onClick={() => setActiveTab('allocations')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
               activeTab === 'allocations' ? 'border-[#007680] text-[#007680]' : 'border-transparent text-[#968C83] hover:text-[#51534a] hover:border-[#968C83]/30'
             }`}
           >
@@ -2751,23 +2768,23 @@ export default function CertificationsPage() {
         </div>
 
         {/* --- TAB CONTENT --- */}
-        <main className="space-y-6">
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
           
           {/* Sub Navigation (Only for Position Tab) */}
           {activeTab === 'position' && (
             <>
               {/* Executive Position Summary */}
-              <SectionCard title="Executive Summary" subtitle="Aggregated overview of active certificate combinations">
-                <div className="overflow-x-auto">
+              <SectionCard className="min-h-[140px]" title="Executive Summary" subtitle="Aggregated overview of active certificate combinations">
+                <div className="min-h-0 overflow-auto rounded-lg">
                   <table className="w-full text-sm text-left whitespace-nowrap">
                     <thead className="bg-[#51534a] text-white font-medium sticky top-0 z-10 text-xs uppercase tracking-wider">
                       <tr>
-                        <th className="py-3 px-4">Contract Certificates</th>
-                        <th className="py-3 px-4 text-right">Sold volume ({unitText(unit)})</th>
-                        <th className="py-3 px-4 text-right">allocated</th>
-                        <th className="py-3 px-4 text-right">Pending Declaration</th>
-                        <th className="py-3 px-4 text-right bg-[#007680] border-l border-white/10">Available volume</th>
-                        <th className="py-3 px-4 text-right bg-[#B9975B] border-l border-white/10">Net position</th>
+                        <th className="py-2 px-4">Contract Certificates</th>
+                        <th className="py-2 px-4 text-right">Sold volume ({unitText(unit)})</th>
+                        <th className="py-2 px-4 text-right">allocated</th>
+                        <th className="py-2 px-4 text-right">Pending Declaration</th>
+                        <th className="py-2 px-4 text-right bg-[#007680] border-l border-white/10">Available volume</th>
+                        <th className="py-2 px-4 text-right bg-[#B9975B] border-l border-white/10">Net position</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#D6D2C4]">
@@ -2788,18 +2805,22 @@ export default function CertificationsPage() {
                 </div>
               </SectionCard>
 
-              <div className="flex flex-col gap-4 pb-4 border-b border-[#968C83]/20">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="flex shrink-0 flex-col gap-2 pb-2 border-b border-[#968C83]/20">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
                   <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-6">
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-1">
                        <span className="text-[10px] font-bold text-[#968C83] uppercase tracking-wider">Certificates</span>
-                       <FilterTabs tabs={CERTIFICATES_LIST} active={activeCert} onChange={setActiveCert} />
+                       <FilterTabs tabs={cafeOnly ? ['CAFE'] : CERTIFICATES_LIST} active={activeCert} onChange={setActiveCert} />
                     </div>
-                    <div className="hidden sm:block w-px h-8 bg-[#D6D2C4] mb-1"></div>
-                    <div className="flex flex-col gap-2">
-                       <span className="text-[10px] font-bold text-[#968C83] uppercase tracking-wider">Projects</span>
-                       <FilterTabs tabs={PROJECTS_LIST} active={activeCert} onChange={setActiveCert} />
-                    </div>
+                    {!cafeOnly && (
+                      <>
+                        <div className="hidden sm:block w-px h-8 bg-[#D6D2C4] mb-1"></div>
+                        <div className="flex flex-col gap-1">
+                           <span className="text-[10px] font-bold text-[#968C83] uppercase tracking-wider">Projects</span>
+                           <FilterTabs tabs={PROJECTS_LIST} active={activeCert} onChange={setActiveCert} />
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* View Mode Toggles & Global Region Filter */}
@@ -2928,34 +2949,46 @@ export default function CertificationsPage() {
 
           {/* --- KPI CARDS (Certifications) --- */}
           {activeTab === 'position' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card className="p-4 border-l-4 border-l-[#007680]">
+            <div className="grid shrink-0 grid-cols-1 md:grid-cols-3 gap-3">
+              <Card className="px-4 py-2.5 border-l-4 border-l-[#007680]">
                 <div className="text-[#968C83] text-xs font-uppercase font-bold tracking-wider">
                   {activeCert} TOTAL STOCK
                 </div>
-                <div className="text-2xl font-bold text-[#51534a] mt-1">
+                <div className="text-xl font-bold text-[#51534a] mt-0.5">
                   {formatNumber(convertQty(kpis.stock, unit))} <span className="text-sm font-normal text-[#968C83]">{unitText(unit)}</span>
                 </div>
                 {(['RFA', 'CAFE', 'EUDR'].includes(activeCert)) && (
-                  <div className="text-[10px] text-[#007680] mt-1.5 font-bold bg-[#A4DBE8]/30 border border-[#007680]/10 inline-block px-1.5 py-0.5 rounded">
-                     Supply Chain (Kenyacof): {formatNumber(convertQty(kpis.supplyChainStock, unit))} {unitText(unit)}
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    <div className="text-[10px] text-[#007680] font-bold bg-[#A4DBE8]/30 border border-[#007680]/10 inline-block px-1.5 py-0.5 rounded">
+                       Supply Chain (Kenyacof): {formatNumber(convertQty(kpis.supplyChainStock, unit))} {unitText(unit)}
+                    </div>
+                    {activeCert === 'CAFE' && (
+                      <>
+                        <div className="text-[10px] text-[#5B3427] font-bold bg-[#B9975B]/15 border border-[#B9975B]/30 inline-block px-1.5 py-0.5 rounded">
+                          Declared: {formatNumber(convertQty(kpis.declared, unit))} {unitText(unit)}
+                        </div>
+                        <div className="text-[10px] text-[#007680] font-bold bg-[#97D700]/15 border border-[#007680]/10 inline-block px-1.5 py-0.5 rounded">
+                          Available: {formatNumber(convertQty(kpis.stock, unit))} {unitText(unit)}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </Card>
-              <Card className="p-4 border-l-4 border-l-[#5B3427]">
+              <Card className="px-4 py-2.5 border-l-4 border-l-[#5B3427]">
                 <div className="text-[#968C83] text-xs font-uppercase font-bold tracking-wider">
                    {activeCert} TOTAL SHORTS
                 </div>
-                <div className="text-2xl font-bold text-[#5B3427] mt-1 flex items-center gap-2">
+                <div className="text-xl font-bold text-[#5B3427] mt-0.5 flex items-center gap-2">
                   {formatNumber(convertQty(kpis.shorts, unit))} <span className="text-sm font-normal text-[#968C83]">{unitText(unit)}</span>
                   <TrendingDown size={18} className="text-[#B9975B]" />
                 </div>
               </Card>
-              <Card className="p-4 border-l-4 border-l-[#007680]">
+              <Card className="px-4 py-2.5 border-l-4 border-l-[#007680]">
                 <div className="text-[#968C83] text-xs font-uppercase font-bold tracking-wider">
                    {activeCert} NET POSITION
                 </div>
-                <div className={`text-2xl font-bold mt-1 flex items-center gap-2 ${kpis.net >= 0 ? 'text-[#007680]' : 'text-[#B9975B]'}`}>
+                <div className={`text-xl font-bold mt-0.5 flex items-center gap-2 ${kpis.net >= 0 ? 'text-[#007680]' : 'text-[#B9975B]'}`}>
                   {kpis.net > 0 ? '+' : ''}{formatNumber(convertQty(kpis.net, unit))} <span className="text-sm font-normal text-[#968C83]">{unitText(unit)}</span>
                   {kpis.net >= 0 ? <TrendingUp size={18} className="text-[#97D700]" /> : <TrendingDown size={18} />}
                 </div>
@@ -2965,8 +2998,8 @@ export default function CertificationsPage() {
 
           {/* --- POSITION TABLE (Certification Tab) --- */}
           {activeTab === 'position' && (
-            <Card className="overflow-hidden border-none shadow-md">
-              <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+            <Card className="shrink-0 overflow-hidden border-none shadow-md">
+              <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left whitespace-nowrap">
                   <thead className="bg-[#51534a] text-white font-medium sticky top-0 z-10 text-xs uppercase tracking-wider">
                     <tr>
@@ -2984,7 +3017,7 @@ export default function CertificationsPage() {
                       
                       return (
                         <tr key={idx} className="bg-white hover:bg-[#D6D2C4]/20 transition-colors group">
-                          <td className="py-3 px-4 text-right font-bold text-[#51534a] bg-[#F5F5F3]">{formatNumber(convertQty(row.available, unit))}</td>
+                          <td className="py-2 px-4 text-right font-bold text-[#51534a] bg-[#F5F5F3]">{formatNumber(convertQty(row.available, unit))}</td>
                           {uniqueMonths.map(month => {
                             const val = row.shipmentsByMonth[month] || 0;
                             let display = <span className="text-[#D6D2C4]">-</span>;
@@ -3011,10 +3044,10 @@ export default function CertificationsPage() {
                                 }
                             }
                             
-                            return <td key={month} className="py-3 px-4 text-right align-middle">{display}</td>;
+                            return <td key={month} className="py-2 px-4 text-right align-middle">{display}</td>;
                           })}
-                          <td className="py-3 px-4 text-right font-bold text-[#5B3427] bg-[#B9975B]/5 border-l border-[#D6D2C4]/50">{formatNumber(convertQty(row.totalShipment, unit))}</td>
-                          <td className={`py-3 px-4 text-right font-bold border-l border-[#D6D2C4]/50 bg-[#A4DBE8]/10 ${row.netPosition >= 0 ? 'text-[#007680]' : 'text-[#B9975B]'}`}>
+                          <td className="py-2 px-4 text-right font-bold text-[#5B3427] bg-[#B9975B]/5 border-l border-[#D6D2C4]/50">{formatNumber(convertQty(row.totalShipment, unit))}</td>
+                          <td className={`py-2 px-4 text-right font-bold border-l border-[#D6D2C4]/50 bg-[#A4DBE8]/10 ${row.netPosition >= 0 ? 'text-[#007680]' : 'text-[#B9975B]'}`}>
                             {row.netPosition > 0 ? '+' : ''}{formatNumber(convertQty(row.netPosition, unit))}
                           </td>
                         </tr>
@@ -3030,15 +3063,15 @@ export default function CertificationsPage() {
 
           {/* --- TRACKER TAB --- */}
           {activeTab === "tracker" && (
-            <div className="space-y-5">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-                  <div>
+            <div className="flex min-h-0 flex-col gap-3 xl:flex-1">
+              <div className="shrink-0 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+                <div className="flex flex-col gap-2 xl:flex-row xl:items-end xl:justify-between">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="whitespace-nowrap text-sm font-bold text-[#51534a]">View Segment:</div>
-                    <div className="mt-3 flex min-w-max flex-wrap items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
                       <Chip active={trackerCerts.length === 0} onClick={() => setTrackerCerts([])}>ALL</Chip>
                       
-                      <div className="flex items-center gap-2 bg-[#F5F5F3] p-1.5 rounded-full border border-[#D6D2C4]/50">
+                      <div className="flex items-center gap-1.5 bg-[#F5F5F3] p-1 rounded-full border border-[#D6D2C4]/50">
                         <span className="text-[10px] font-bold text-[#968C83] uppercase tracking-wider pl-2 pr-1">Certificates</span>
                         {CERTIFICATES_LIST.map((cert) => (
                           <Chip key={cert} active={trackerCerts.includes(cert)} onClick={() => toggleTrackerCert(cert)}>
@@ -3047,7 +3080,7 @@ export default function CertificationsPage() {
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-2 bg-[#F5F5F3] p-1.5 rounded-full border border-[#D6D2C4]/50">
+                      <div className="flex items-center gap-1.5 bg-[#F5F5F3] p-1 rounded-full border border-[#D6D2C4]/50">
                         <span className="text-[10px] font-bold text-[#968C83] uppercase tracking-wider pl-2 pr-1">Projects</span>
                         {PROJECTS_LIST.map((cert) => (
                           <Chip key={cert} active={trackerCerts.includes(cert)} onClick={() => toggleTrackerCert(cert)}>
@@ -3060,21 +3093,21 @@ export default function CertificationsPage() {
 
                   <div className="flex flex-wrap items-end gap-2">
                     <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#968C83]">Date from</label>
+                      <label className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-[#968C83]">Date from</label>
                       <input
                         type="date"
                         value={trackerDateStartDraft}
                         onChange={(e) => setTrackerDateStartDraft(e.target.value)}
-                        className="rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#007680]"
+                        className="rounded-lg border border-[#D6D2C4] bg-white px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-[#007680]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#968C83]">Date to</label>
+                      <label className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-[#968C83]">Date to</label>
                       <input
                         type="date"
                         value={trackerDateEndDraft}
                         onChange={(e) => setTrackerDateEndDraft(e.target.value)}
-                        className="rounded-lg border border-[#D6D2C4] bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#007680]"
+                        className="rounded-lg border border-[#D6D2C4] bg-white px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-[#007680]"
                       />
                     </div>
                     <button
@@ -3084,7 +3117,7 @@ export default function CertificationsPage() {
                         setTrackerDateEndFilter(trackerDateEndDraft);
                       }}
                       disabled={!trackerDateStartDraft && !trackerDateEndDraft}
-                      className="rounded-lg bg-[#007680] px-4 py-2 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+                      className="rounded-lg bg-[#007680] px-3 py-1.5 text-xs font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       Apply Range
                     </button>
@@ -3097,80 +3130,100 @@ export default function CertificationsPage() {
                         setTrackerDateEndFilter("");
                       }}
                       disabled={!trackerDateStartFilter && !trackerDateEndFilter}
-                      className="rounded-lg border border-[#D6D2C4] bg-white px-4 py-2 text-sm font-bold text-[#51534a] shadow-sm disabled:opacity-50"
+                      className="rounded-lg border border-[#D6D2C4] bg-white px-3 py-1.5 text-xs font-bold text-[#51534a] shadow-sm disabled:opacity-50"
                     >
                       Clear
                     </button>
                   </div>
                 </div>
-                <div className="mt-3 text-xs text-[#968C83]">
+                <div className="mt-1.5 text-[11px] text-[#968C83]">
                   Showing {trackerVisibleRecordCount} record{trackerVisibleRecordCount === 1 ? "" : "s"} for {trackerSelectedLabel} · {trackerVisibleDateLabel}
                 </div>
               </div>
 
-              <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(420px,0.95fr)_minmax(0,1.05fr)]">
-                <div className="min-w-0 space-y-5">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-4">
+              {/* xl+: both columns fill the remaining viewport height and scroll internally */}
+              <div className="grid min-w-0 gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(400px,0.9fr)_minmax(0,1.1fr)] xl:grid-rows-[minmax(0,1fr)]">
+                <div className="flex min-h-0 min-w-0 flex-col">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="flex shrink-0 items-center justify-between gap-4">
                       <div>
                         <div className="text-sm font-bold text-[#51534a]">Data Distribution</div>
-                        <div className="mt-1 text-xs text-[#968C83]">Current visible volume allocations</div>
+                        <div className="text-[11px] text-[#968C83]">Current visible volume allocations</div>
                       </div>
                       <div className="rounded-full bg-[#A4DBE8]/30 px-3 py-1 text-xs font-bold text-[#007680]">
                         {trackerSelectedLabel}
                       </div>
                     </div>
 
-                    <div className="mt-5 space-y-3 rounded-2xl border border-[#D6D2C4] bg-[#FCF7EA] p-4 text-sm text-[#51534a]">
-                      <div className="flex justify-between gap-3"><span>Total lots in view</span><span className="font-bold">{trackerVisibleRecordCount}</span></div>
-                      <div className="flex justify-between gap-3"><span>Lots with expiry dates</span><span className="font-bold">{trackerExpirySummary.totalWithExpiry}</span></div>
-                      <div className="flex justify-between gap-3"><span>Lots without expiry</span><span className="font-bold">{trackerExpirySummary.noExpiry}</span></div>
-                      <div className="flex justify-between gap-3"><span>Next expiry lot</span><span className="font-bold">{trackerExpirySummary.nextExpiryLot}</span></div>
-                      <div className="flex justify-between gap-3"><span>Next expiry date</span><span className="font-bold">{trackerExpirySummary.nextExpiryLabel}</span></div>
-                      <div className="flex justify-between gap-3"><span>Next expiry status</span><span className="font-bold">{trackerExpirySummary.nextExpiryDays === null ? "—" : trackerExpirySummary.nextExpiryDays < 0 ? "Expired" : `${trackerExpirySummary.nextExpiryDays} days`}</span></div>
-                      <div className="flex justify-between gap-3"><span>Average expiry days</span><span className="font-bold">{trackerExpirySummary.averageDays === null ? "—" : `${trackerExpirySummary.averageDays} days`}</span></div>
-                      
-                      {trackerExpirySummary.totalWithExpiry === 0 ? (
-                        <div className="rounded-xl bg-white p-3 text-xs text-[#968C83]">
-                          No expiry dates are available for this view. AAA allocations are tracked separately from the certificate expiry fields.
-                        </div>
-                      ) : null}
+                    {/* Available volume chart: ALL -> one stacked bar per certificate, segmented by holder;
+                        specific certificate(s) -> one bar per certificate holder */}
+                    <div className="mt-2 flex min-h-[200px] flex-1 flex-col rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
+                      <div className="mb-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">
+                        {trackerCerts.length === 0 ? 'Available volume by certificate' : `Available volume by certificate holder · ${trackerSelectedLabel}`} ({unitText(unit)})
+                      </div>
+                      <div className="relative min-h-0 flex-1">
+                       <div className="absolute inset-0">
+                        {trackerCerts.length === 0 ? (
+                          trackerCertStackChart.keys.length === 0 ? (
+                            <div className="flex h-full items-center justify-center text-sm italic text-[#968C83]">No available volume in this view.</div>
+                          ) : (
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={trackerCertStackChart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#D6D2C4" />
+                                <XAxis dataKey="cert" tick={{ fontSize: 11, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} />
+                                <YAxis tick={{ fontSize: 10, fill: '#968C83' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatNumber(v)} width={70} />
+                                <Tooltip formatter={(v: number) => `${formatNumber(v, unit === 'mt' ? 2 : 0)} ${unitText(unit)}`} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
+                                <Legend wrapperStyle={{ fontSize: 10 }} iconType="circle" iconSize={8} />
+                                {trackerCertStackChart.keys.map((key, i) => (
+                                  <Bar
+                                    key={key}
+                                    dataKey={key}
+                                    stackId="available"
+                                    fill={key === 'Other' ? TRACKER_OTHER_COLOR : TRACKER_HOLDER_COLORS[i % TRACKER_HOLDER_COLORS.length]}
+                                    maxBarSize={56}
+                                    shape={(props: any) => <Rectangle {...props} radius={props.payload?.__top === key ? [6, 6, 0, 0] : [0, 0, 0, 0]} />}
+                                  />
+                                ))}
+                              </BarChart>
+                            </ResponsiveContainer>
+                          )
+                        ) : trackerHolderBarChart.length === 0 ? (
+                          <div className="flex h-full items-center justify-center text-sm italic text-[#968C83]">No available volume in this view.</div>
+                        ) : (
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={trackerHolderBarChart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#D6D2C4" />
+                              <XAxis dataKey="holder" interval={0} angle={-30} textAnchor="end" height={70} tick={{ fontSize: 10, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} />
+                              <YAxis tick={{ fontSize: 10, fill: '#968C83' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatNumber(v)} width={70} />
+                              <Tooltip formatter={(v: number) => [`${formatNumber(v, unit === 'mt' ? 2 : 0)} ${unitText(unit)}`, 'Available']} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
+                              <Bar dataKey="value" fill="#007680" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        )}
+                       </div>
+                      </div>
                     </div>
 
-                    <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {trackerCerts.length === 0 ? (
-                         CERT_FILTERS.map(cert => renderAllocationCard(cert, trackerAllocationSummary[cert as keyof typeof trackerAllocationSummary]))
-                      ) : trackerCerts.length === 1 ? (
-                         trackerCerts.includes("AAA") ? (
-                           <>
-                             {renderAllocationCard("AAA", trackerAllocationSummary["AAA"])}
-                             {renderAllocationCard("AAA/CP", trackerAllocationSummary["AAA/CP"])}
-                           </>
-                         ) : (
-                           trackerCerts.map(cert => (
-                              <React.Fragment key={cert}>
-                                {renderAllocationCard(cert, trackerAllocationSummary[cert as keyof typeof trackerAllocationSummary])}
-                              </React.Fragment>
-                           ))
-                         )
-                      ) : (
-                         trackerIntersectionCard ? renderAllocationCard(trackerIntersectionCard.label, trackerIntersectionCard) : null
-                      )}
-                    </div>
-
-                    <div className="mt-5 rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-4">
-                      <div className="mb-4 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">Holder concentration</div>
-                      <TrackerDonutChart 
-                         data={trackerHolderRows.map((row: { name: string; value: number }, i: number) => ({ ...row, color: ["#007680", "#B9975B", "#51534a", "#968C83", "#A4DBE8", "#5B3427"][i % 6] }))} 
-                         unit={unit} 
-                      />
+                    <div className="mt-2 grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="min-w-0 rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
+                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">Cooperative concentration</div>
+                        <TrackerDonutChart
+                           data={trackerCooperativeRows.map((row: { name: string; value: number }, i: number) => ({ ...row, color: ["#007680", "#B9975B", "#51534a", "#968C83", "#A4DBE8", "#5B3427"][i % 6] }))}
+                           unit={unit}
+                        />
+                      </div>
+                      <div className="min-w-0 rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
+                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">Available purchased volume by certificate</div>
+                        <TrackerDonutChart data={trackerCertAvailableRows} unit={unit} emptyText="No available volume in this view." />
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="min-w-0">
-                  
+                <div className="flex min-h-0 min-w-0 flex-col">
+
                   <SectionCard
+                    className="min-h-0 flex-1"
                     title="Certified Stock Tracker Data"
                     subtitle={`Records currently visible for ${trackerSelectedLabel}${trackerDateStartFilter || trackerDateEndFilter ? ` · ${trackerVisibleDateLabel}` : ""}`}
                     right={
@@ -3178,9 +3231,9 @@ export default function CertificationsPage() {
                         <button
                           type="button"
                           onClick={() => setDownloadOpen((prev) => !prev)}
-                          className="flex items-center gap-2 rounded-lg bg-[#007680] px-4 py-2 text-sm font-bold text-white shadow-sm"
+                          className="flex items-center gap-2 rounded-lg bg-[#007680] px-3 py-1.5 text-xs font-bold text-white shadow-sm"
                         >
-                          <Download size={16} /> Download
+                          <Download size={14} /> Download
                         </button>
                         {downloadOpen ? (
                           <div className="absolute right-0 top-full z-30 mt-2 w-44 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
@@ -3192,8 +3245,8 @@ export default function CertificationsPage() {
                     }
                   >
                     
-                    <div className="flex flex-wrap items-center gap-2 mb-4">
-                        <div className="relative w-full sm:w-48">
+                    <div className="flex shrink-0 flex-nowrap items-center gap-1.5 mb-2">
+                        <div className="relative w-36 shrink-0">
                             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#968C83]" />
                             <input 
                                 type="text" 
@@ -3206,7 +3259,7 @@ export default function CertificationsPage() {
                         <select 
                             value={trackerFilterExpiry} 
                             onChange={e => setTrackerFilterExpiry(e.target.value as any)} 
-                            className="border border-[#D6D2C4] rounded-lg px-2 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                            className="min-w-0 flex-1 border border-[#D6D2C4] rounded-lg px-1.5 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                         >
                             <option value="ALL">All Expiry Status</option>
                             <option value="VALID">Valid Lots Only</option>
@@ -3215,7 +3268,7 @@ export default function CertificationsPage() {
                         <select 
                             value={trackerFilterSeason} 
                             onChange={e => setTrackerFilterSeason(e.target.value)} 
-                            className="border border-[#D6D2C4] rounded-lg px-2 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                            className="min-w-0 flex-1 border border-[#D6D2C4] rounded-lg px-1.5 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                         >
                             <option value="">All Seasons</option>
                             {uniqueSeasons.map(s => <option key={s} value={s}>{s}</option>)}
@@ -3223,7 +3276,7 @@ export default function CertificationsPage() {
                         <select 
                             value={trackerFilterCounty} 
                             onChange={e => setTrackerFilterCounty(e.target.value)} 
-                            className="border border-[#D6D2C4] rounded-lg px-2 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                            className="min-w-0 flex-1 border border-[#D6D2C4] rounded-lg px-1.5 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                         >
                             <option value="">All Counties</option>
                             {uniqueRegions.map(r => <option key={r} value={r}>{r}</option>)}
@@ -3231,7 +3284,7 @@ export default function CertificationsPage() {
                         <select 
                             value={trackerFilterWetmill} 
                             onChange={e => setTrackerFilterWetmill(e.target.value)} 
-                            className="border border-[#D6D2C4] rounded-lg px-2 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                            className="min-w-0 flex-1 border border-[#D6D2C4] rounded-lg px-1.5 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                         >
                             <option value="">All Wet Mills</option>
                             {uniqueWetmills.map(w => <option key={w} value={w}>{w}</option>)}
@@ -3239,7 +3292,7 @@ export default function CertificationsPage() {
                         <select 
                             value={trackerFilterGrade} 
                             onChange={e => setTrackerFilterGrade(e.target.value)} 
-                            className="border border-[#D6D2C4] rounded-lg px-2 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                            className="min-w-0 flex-1 border border-[#D6D2C4] rounded-lg px-1.5 py-1.5 text-xs focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                         >
                             <option value="">All Grades</option>
                             {uniqueGrades.map(g => <option key={g} value={g}>{g}</option>)}
@@ -3247,20 +3300,21 @@ export default function CertificationsPage() {
 
                         {/* --- NEW: AAA/CP Toggle Button --- */}
                         {trackerCerts.includes('AAA') && (
-                            <label className="flex items-center gap-2 cursor-pointer bg-white px-3 py-1.5 border border-[#D6D2C4] rounded-lg hover:bg-[#F5F5F3] transition-colors shadow-sm shrink-0">
+                            <label className="flex items-center gap-2 cursor-pointer bg-white px-2 py-1.5 border border-[#D6D2C4] rounded-lg hover:bg-[#F5F5F3] transition-colors shadow-sm shrink-0">
                                 <input 
                                     type="checkbox" 
                                     checked={showAaaCpLots}
                                     onChange={(e) => setShowAaaCpLots(e.target.checked)}
                                     className="w-4 h-4 text-[#007680] accent-[#007680] rounded focus:ring-[#007680]"
                                 />
-                                <span className="text-xs font-bold text-[#51534a]">Show AAA/CP stocks</span>
+                                <span className="text-xs font-bold text-[#51534a]">Show AAA/CP</span>
                             </label>
                         )}
                     </div>
 
-                    <div className="overflow-x-auto overflow-y-auto max-h-[60vh] rounded-xl border border-[#D6D2C4]">
-                      <table className="min-w-[1400px] w-full text-xs">
+                    {/* Fixed height (45vh less a further 25%); the chart below takes the remaining space */}
+                    <div className="shrink-0 overflow-auto rounded-xl border border-[#D6D2C4]" style={{ height: '34vh' }}>
+                      <table className="min-w-[1400px] w-full text-[11px]">
                         <thead className="sticky top-0 bg-[#51534a] text-white z-10">
                           <tr>
                             {trackerTableColumns.map((column) => (
@@ -3293,8 +3347,32 @@ export default function CertificationsPage() {
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Volumes purchased over time: visible lots grouped by recorded date (ascending) */}
+                    <div className="mt-2 flex flex-1 flex-col rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] px-3 py-2" style={{ minHeight: 180 }}>
+                      <div className="mb-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">
+                        Volumes purchased over time ({unitText(unit)})
+                      </div>
+                      <div className="relative flex-1" style={{ minHeight: 140 }}>
+                       <div className="absolute inset-0">
+                        {trackerPurchasesOverTime.length === 0 ? (
+                          <div className="flex h-full items-center justify-center text-sm italic text-[#968C83]">No dated purchases in this view.</div>
+                        ) : (
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={trackerPurchasesOverTime} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#D6D2C4" />
+                              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} minTickGap={24} />
+                              <YAxis tick={{ fontSize: 10, fill: '#968C83' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatNumber(v)} width={70} />
+                              <Tooltip formatter={(v: number) => [`${formatNumber(v, unit === 'mt' ? 2 : 0)} ${unitText(unit)}`, 'Purchased']} />
+                              <Line type="monotone" dataKey="value" stroke="#007680" strokeWidth={2} dot={{ r: 2.5, fill: '#007680' }} activeDot={{ r: 5 }} />
+                            </LineChart>
+                          </ResponsiveContainer>
+                        )}
+                       </div>
+                      </div>
+                    </div>
                   </SectionCard>
-                
+
                 </div>
               </div>
             </div>
@@ -3302,8 +3380,8 @@ export default function CertificationsPage() {
 
           {/* --- CONTRACTS TAB --- */}
           {activeTab === 'contracts' && (
-            <div className="space-y-4">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex min-h-0 flex-col gap-3">
+              <div className="flex shrink-0 flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
                       <div className="relative w-full sm:w-64 shrink-0">
                           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#968C83]" />
@@ -3312,7 +3390,7 @@ export default function CertificationsPage() {
                               placeholder="Search contracts, client..." 
                               value={contractSearch}
                               onChange={(e) => setContractSearch(e.target.value)}
-                              className="w-full border border-[#D6D2C4] rounded-lg pl-9 pr-3 py-2 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                              className="w-full border border-[#D6D2C4] rounded-lg pl-9 pr-3 py-1.5 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                           />
                       </div>
                       
@@ -3320,7 +3398,7 @@ export default function CertificationsPage() {
                           <select 
                               value={contractFilterClient} 
                               onChange={(e) => setContractFilterClient(e.target.value)}
-                              className="border border-[#D6D2C4] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                              className="border border-[#D6D2C4] rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                           >
                               <option value="">All Clients</option>
                               {uniqueClients.map(c => <option key={c} value={c}>{c}</option>)}
@@ -3328,7 +3406,7 @@ export default function CertificationsPage() {
                           <select 
                               value={contractFilterShipMonth} 
                               onChange={(e) => setContractFilterShipMonth(e.target.value)}
-                              className="border border-[#D6D2C4] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                              className="border border-[#D6D2C4] rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                           >
                               <option value="">All Ship Dates</option>
                               {uniqueShipMonths.map(m => <option key={m} value={m}>{m}</option>)}
@@ -3336,7 +3414,7 @@ export default function CertificationsPage() {
                           <select 
                               value={contractFilterRegion} 
                               onChange={(e) => setContractFilterRegion(e.target.value)}
-                              className="border border-[#D6D2C4] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                              className="border border-[#D6D2C4] rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                           >
                               <option value="">All Regions</option>
                               {uniqueRegions.map(r => <option key={r} value={r}>{r}</option>)}
@@ -3344,7 +3422,7 @@ export default function CertificationsPage() {
                           <select 
                               value={contractFilterBlend} 
                               onChange={(e) => setContractFilterBlend(e.target.value)}
-                              className="border border-[#D6D2C4] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
+                              className="border border-[#D6D2C4] rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-[#007680] outline-none bg-white text-[#51534a]"
                           >
                               <option value="">All Blends</option>
                               {blends.map(b => <option key={b.id} value={String(b.id)}>{b.name}</option>)}
@@ -3352,7 +3430,7 @@ export default function CertificationsPage() {
                       </div>
                   </div>
 
-                  <label className="flex items-center gap-3 cursor-pointer bg-white px-4 py-2 border border-[#D6D2C4] rounded-lg hover:bg-[#F5F5F3] transition-colors shadow-sm shrink-0">
+                  <label className="flex items-center gap-3 cursor-pointer bg-white px-4 py-1.5 border border-[#D6D2C4] rounded-lg hover:bg-[#F5F5F3] transition-colors shadow-sm shrink-0">
                       <input 
                           type="checkbox" 
                           checked={showallocatedContracts}
@@ -3363,19 +3441,19 @@ export default function CertificationsPage() {
                   </label>
               </div>
 
-              <Card className="overflow-hidden border-none shadow-md">
-                <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+              <Card className="flex min-h-[160px] flex-col overflow-hidden border-none shadow-md">
+                <div className="min-h-0 overflow-auto">
                   <table className="w-full text-sm text-left whitespace-nowrap">
                     <thead className="bg-[#51534a] text-white font-medium sticky top-0 z-10 text-xs uppercase tracking-wider">
                       <tr>
-                        <th className="py-3 px-4">Contract</th>
-                        <th className="py-3 px-4">Client</th>
-                        <th className="py-3 px-4 text-right">Weight ({unitText(unit)})</th>
-                        <th className="py-3 px-4">Ship Date</th>
-                        <th className="py-3 px-4">Region</th>
-                        <th className="py-3 px-4 w-1/4">Certifications</th>
+                        <th className="py-2 px-4">Contract</th>
+                        <th className="py-2 px-4">Client</th>
+                        <th className="py-2 px-4 text-right">Weight ({unitText(unit)})</th>
+                        <th className="py-2 px-4">Ship Date</th>
+                        <th className="py-2 px-4">Region</th>
+                        <th className="py-2 px-4 w-1/4">Certifications</th>
    
-                        <th className="py-3 px-4 text-center">Actions</th>
+                        <th className="py-2 px-4 text-center">Actions</th>
                       </tr>
                     </thead>
 
@@ -3397,7 +3475,7 @@ export default function CertificationsPage() {
 
                         return (
                           <tr key={sale.id} className={`bg-white hover:bg-[#D6D2C4]/20 transition-colors ${isEditing ? 'bg-[#F5F5F3]' : ''} ${isFullyAllocated ? 'opacity-60' : ''}`}>
-                            <td className="py-3 px-4 font-bold text-[#51534a]">
+                            <td className="py-2 px-4 font-bold text-[#51534a]">
                                 <div className="flex items-center gap-2">
                                   {isFullyAllocated && (
                                      <span className="flex items-center justify-center text-[#007680]" title="Fully allocated">
@@ -3407,17 +3485,17 @@ export default function CertificationsPage() {
                                   {sale.contract_number}
                                 </div>
                             </td>
-                            <td className="py-3 px-4 text-[#51534a]">{sale.client || '-'}</td>
-                            <td className="py-3 px-4 text-right font-medium text-[#5B3427]">
+                            <td className="py-2 px-4 text-[#51534a]">{sale.client || '-'}</td>
+                            <td className="py-2 px-4 text-right font-medium text-[#5B3427]">
                                 {formatQty(reqWeight, unit)}
                             </td>
-                            <td className="py-3 px-4 text-[#968C83]">{sale.shipping_date ? formatDateToMonthYear(sale.shipping_date) : '-'}</td>
+                            <td className="py-2 px-4 text-[#968C83]">{sale.shipping_date ? formatDateToMonthYear(sale.shipping_date) : '-'}</td>
                             
                      
 
                   
 
-                            <td className="py-3 px-4">
+                            <td className="py-2 px-4">
                               {isEditing ? (
                                 <select 
                                   className="w-full border border-[#007680] rounded px-2 py-1 text-xs focus:outline-none bg-white text-[#51534a]"
@@ -3432,7 +3510,7 @@ export default function CertificationsPage() {
                               )}
                             </td>
 
-                            <td className="py-3 px-4 min-w-[200px]">
+                            <td className="py-2 px-4 min-w-[200px]">
                               {isEditing ? (
                                 <div className="flex flex-col gap-2">
                                     <select 
@@ -3496,7 +3574,7 @@ export default function CertificationsPage() {
 
                     
 
-                            <td className="py-3 px-4 text-center">
+                            <td className="py-2 px-4 text-center">
                                 {isEditing ? (
                                     <div className="flex items-center justify-center gap-2">
                                         <button onClick={() => handleSaveEdit(sale.id)} className="p-1.5 text-white bg-[#007680] hover:bg-[#007680]/80 rounded shadow-sm transition-colors">
@@ -3537,17 +3615,17 @@ export default function CertificationsPage() {
 
           {/* --- allocations TAB --- */}
           {activeTab === "allocations" && (
-            <SectionCard title="Active allocations" subtitle="Overview of all contracts with registered stock allocations.">
-              <div className="overflow-x-auto max-h-[75vh] overflow-y-auto">
+            <SectionCard className="min-h-[160px]" title="Active allocations" subtitle="Overview of all contracts with registered stock allocations.">
+              <div className="min-h-0 overflow-auto rounded-lg">
                 <table className="w-full text-sm text-left whitespace-nowrap">
                   <thead className="bg-[#51534a] text-white font-medium sticky top-0 z-10 text-xs uppercase tracking-wider">
                     <tr>
-                      <th className="py-3 px-4">Contract</th>
-                      <th className="py-3 px-4">Client</th>
-                      <th className="py-3 px-4 text-right">Allocated Weight ({unitText(unit)})</th>
-                      <th className="py-3 px-4">Ship Date</th>
-                      <th className="py-3 px-4">allocated Certs</th>
-                      <th className="py-3 px-4 text-center">Actions</th>
+                      <th className="py-2 px-4">Contract</th>
+                      <th className="py-2 px-4">Client</th>
+                      <th className="py-2 px-4 text-right">Allocated Weight ({unitText(unit)})</th>
+                      <th className="py-2 px-4">Ship Date</th>
+                      <th className="py-2 px-4">allocated Certs</th>
+                      <th className="py-2 px-4 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#D6D2C4]">
@@ -3568,13 +3646,13 @@ export default function CertificationsPage() {
 
                       return (
                       <tr key={c.contract_id} className={idx % 2 === 0 ? "bg-white" : "bg-[#FCF7EA] hover:bg-[#D6D2C4]/20 transition-colors"}>
-                        <td className="py-3 px-4 font-bold text-[#007680]">{c.contract_number}</td>
-                        <td className="py-3 px-4 text-[#51534a]">{c.client || '-'}</td>
-                        <td className="py-3 px-4 text-right font-medium text-[#5B3427]">
+                        <td className="py-2 px-4 font-bold text-[#007680]">{c.contract_number}</td>
+                        <td className="py-2 px-4 text-[#51534a]">{c.client || '-'}</td>
+                        <td className="py-2 px-4 text-right font-medium text-[#5B3427]">
                             {formatQty(allocatedPhysicalWeight, unit)}
                         </td>
-                        <td className="py-3 px-4 text-[#968C83]">{formatDateToMonthYear(c.shipping_date)}</td>
-                        <td className="py-3 px-4">
+                        <td className="py-2 px-4 text-[#968C83]">{formatDateToMonthYear(c.shipping_date)}</td>
+                        <td className="py-2 px-4">
                             <div className="flex flex-wrap gap-1">
                                 {Array.from(c.certs).map(cert => (
                                     <span key={cert as string} className="rounded-full bg-[#A4DBE8]/30 px-2 py-0.5 text-[10px] font-bold text-[#007680] border border-[#007680]/20">
@@ -3583,7 +3661,7 @@ export default function CertificationsPage() {
                                 ))}
                             </div>
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-2 px-4 text-center">
                             <button 
                                 onClick={() => openDeclarationView(c.contract_id, Array.from(c.certs)[0] as string || "")} 
                                 className="rounded-lg p-1.5 text-[#007680] hover:bg-[#007680]/10 transition-colors" 
