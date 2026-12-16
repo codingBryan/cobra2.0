@@ -5,6 +5,7 @@ import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend, LabelList
 } from 'recharts';
 import { Activity, BarChart3, Filter, BoxSelect, DollarSign, Layers, CheckCircle2, X, Upload, Download, Users, TrendingUp } from 'lucide-react';
+import { AuctionConfirmationsUploadModal, AuctionConfirmationsResult } from '@/components/AuctionConfirmationsUploadModal';
 
 const COLORS = [
   '#0d9488', '#D97706', '#3B82F6', '#8B5CF6', '#EC4899', 
@@ -12,7 +13,7 @@ const COLORS = [
   '#84CC16', '#64748B', '#0EA5E9', '#D946EF', '#1E40AF'
 ];
 
-const MAJOR_BUYERS = ['Kenyacof', 'Ibero', 'LDC', 'Taylor Winch', 'C. Dorman', 'Sasini'];
+const MAJOR_BUYERS = ['Kenyacof Limited', 'Ibero Kenya Ltd', 'Louis Dreyfus Company', 'Taylor Winch (Coffee) Limited', 'C.Dorman SEZ Ltd', 'Sasini (K) Limited'];
 
 // Custom BoxPlot Shape for Recharts
 const BoxPlotShape = (props: any) => {
@@ -211,9 +212,6 @@ export default function AuctionAnalysis() {
 
   // Upload Modal State
   const [showUploadModal, setShowUploadModal] = useState(false);
-  const [uploadSaleNum, setUploadSaleNum] = useState('');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
 
   // Global Filter States
   const [filterStatus, setFilterStatus] = useState('all'); 
@@ -335,41 +333,10 @@ export default function AuctionAnalysis() {
     setIsSidebarOpen(false);
   };
 
-  const handleUploadPurchases = async () => {
-    if (!uploadSaleNum.trim() || !uploadFile) {
-      showToast('Please provide both a sale number and a CSV file.', 'error');
-      return;
-    }
-
-    setIsUploading(true);
-    const formData = new FormData();
-    formData.append('sale_number', uploadSaleNum.trim());
-    formData.append('file', uploadFile);
-
-    try {
-      const upload_url = process.env.NEXT_PUBLIC_COBRA_MICROSERVICE_URL + '/api/upload_confirmed_purchases'
-      const response = await fetch(upload_url,{
-        method: 'POST',
-        body: formData,
-      });
-
-      const result = await response.json();
-
-      if (response.ok) {
-        showToast(result.message || 'Purchases uploaded successfully!', 'success');
-        setShowUploadModal(false);
-        setUploadSaleNum('');
-        setUploadFile(null);
-        fetchData(selectedSeasons); 
-      } else {
-        showToast(result.error || 'Failed to upload purchases.', 'error');
-      }
-    } catch (err) {
-      console.error('Upload error:', err);
-      showToast('An unexpected error occurred during upload.', 'error');
-    } finally {
-      setIsUploading(false);
-    }
+  const handleConfirmationsUploaded = (result: AuctionConfirmationsResult) => {
+    setShowUploadModal(false);
+    showToast(result.message || 'Auction confirmations uploaded.', 'success');
+    fetchData(selectedSeasons);
   };
 
   const getPrice = (row: any, metric: string) => {
@@ -387,7 +354,8 @@ export default function AuctionAnalysis() {
       const hedgeLevel = parseFloat(row.hedge_level);
 
       if (isNaN(fobbing) || isNaN(hedgeLevel)) return null;
-      return (((basePrice + fobbing) / 50) * 100 * 0.453592) - hedgeLevel;
+      // Differential (USc/lb): only the price (USD per 50 kg) is converted; FOB and hedge are already USc/lb.
+      return ((basePrice / 50) * 100 * 0.453592) - hedgeLevel + fobbing;
     }
 
     if (metric === 'price_usc') return basePrice / 1.1023;
@@ -541,10 +509,10 @@ export default function AuctionAnalysis() {
         weightForAvgs += w;
       }
 
-      // Differential (USc/lb) = floor_price / 1.10231 - hedge_level + fobbing, weighted by the row's weight
-      const floor = parseFloat(d.floor_price);
-      if (!isNaN(floor) && !isNaN(fob) && !isNaN(hedge) && w > 0) {
-        diffSum += ((floor / 1.10231) - hedge + fob) * w;
+      // Differential (USc/lb), from the same formula as the tables and charts, weighted by the row's weight
+      const diff = getPrice(d, 'differential');
+      if (diff !== null && w > 0) {
+        diffSum += diff * w;
         weightForDiff += w;
       }
     });
@@ -1290,64 +1258,11 @@ export default function AuctionAnalysis() {
       )}
 
       {/* Upload Modal */}
-      {showUploadModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[80] p-4 animate-in fade-in duration-200">
-           <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl relative overflow-hidden">
-             
-             {isUploading ? (
-               <div className="flex flex-col items-center justify-center py-8">
-                 <Activity className="w-12 h-12 text-[#0d9488] animate-spin mb-4" />
-                 <p className="font-bold text-gray-700">Uploading Purchases...</p>
-                 <p className="text-xs text-gray-500 mt-2 text-center">Processing CSV and updating database records.</p>
-               </div>
-             ) : (
-               <>
-                 <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-gray-800">
-                    <Upload className="w-5 h-5 text-[#0d9488]" /> Upload Purchases
-                 </h3>
-                 
-                 <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">Sale Number</label>
-                 <input 
-                    type="text" 
-                    placeholder="e.g. 1"
-                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm font-semibold focus:outline-none focus:ring-1 focus:ring-[#0d9488] focus:border-[#0d9488] transition-colors" 
-                    value={uploadSaleNum} 
-                    onChange={e => setUploadSaleNum(e.target.value)} 
-                 />
-                 
-                 <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">CSV File</label>
-                 <input 
-                    type="file" 
-                    accept=".csv" 
-                    onChange={e => setUploadFile(e.target.files?.[0] || null)}
-                    className="w-full border border-gray-300 rounded-lg p-1.5 mb-6 text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#ccfbf1] file:text-[#0f766e] hover:file:bg-[#99f6e4] transition-all cursor-pointer" 
-                 />
-                 
-                 <div className="flex justify-end gap-2">
-                   <button 
-                      className="px-4 py-2 text-xs font-bold text-gray-600 rounded-lg hover:bg-gray-100 transition-colors" 
-                      onClick={() => {
-                        setShowUploadModal(false);
-                        setUploadSaleNum('');
-                        setUploadFile(null);
-                      }}
-                   >
-                      Cancel
-                   </button>
-                   <button 
-                      className="px-4 py-2 text-xs font-bold rounded-lg bg-[#0d9488] text-white hover:bg-[#0f766e] shadow-md transition-colors disabled:opacity-50"
-                      onClick={handleUploadPurchases}
-                      disabled={!uploadSaleNum.trim() || !uploadFile}
-                   >
-                      Upload File
-                   </button>
-                 </div>
-               </>
-             )}
-
-           </div>
-        </div>
-      )}
+      <AuctionConfirmationsUploadModal
+        open={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        onSuccess={handleConfirmationsUploaded}
+      />
 
       {}
       <aside className={`fixed inset-y-0 right-0 w-80 bg-[#f9fafb] border-l border-gray-200 shadow-2xl z-50 transform transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] flex flex-col ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}>
@@ -1475,7 +1390,7 @@ export default function AuctionAnalysis() {
               onClick={() => setShowUploadModal(true)}
               className="px-3 py-1.5 text-[11px] font-bold rounded-md bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 shadow-sm flex items-center gap-1.5 transition-colors"
             >
-              <Upload className="w-3.5 h-3.5 text-[#0d9488]" /> Upload Confirmed Purchases
+              <Upload className="w-3.5 h-3.5 text-[#0d9488]" /> Upload Auction Confirmations
             </button>
 
             <button 

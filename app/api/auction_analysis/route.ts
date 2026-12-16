@@ -2,6 +2,32 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/stock_movement_db';
 import { RowDataPacket } from 'mysql2/promise';
 
+// The page was built on nce_transactions, so auction_confirmations columns are aliased to the names
+// it expects. Columns the new table doesn't have are returned as NULL, so the charts/filters that
+// depend on them simply come out empty instead of breaking.
+const SELECT_COLUMNS = `
+  id,
+  season,
+  sale_number,
+  lot_number,
+  grower_marks,
+  grade,
+  weight,
+  quality,
+  quality AS strategy,            -- no strategy column: quality is used in its place
+  price_usd_50 AS confirmed_price,
+  NULL AS floor_price,            -- not captured in auction_confirmations
+  hedge AS hedge_level,
+  fob AS fobbing,
+  cooperative,
+  buyer,
+  NULL AS region,
+  NULL AS wetmill,
+  certifications AS certification,  -- feeds the Certification filters and the cert-type/SKL checks
+  NULL AS certificate,
+  created_at AS \`timestamp\`
+`;
+
 export async function GET(request: Request) {
   try {
     if (!pool) throw new Error("Database pool not initialized");
@@ -18,7 +44,7 @@ export async function GET(request: Request) {
 
       const recentSalesQuery = `
         SELECT season, sale_number
-        FROM nce_transactions
+        FROM auction_confirmations
         WHERE weight > 0 AND season IS NOT NULL AND sale_number IS NOT NULL
         GROUP BY season, sale_number
         ORDER BY MAX(id) DESC
@@ -33,8 +59,8 @@ export async function GET(request: Request) {
       const pairPlaceholders = recentSaleRows.map(() => '(season = ? AND sale_number = ?)').join(' OR ');
       const pairParams = recentSaleRows.flatMap(r => [r.season, r.sale_number]);
       const rowsQuery = `
-        SELECT *
-        FROM nce_transactions
+        SELECT ${SELECT_COLUMNS}
+        FROM auction_confirmations
         WHERE weight > 0 AND (${pairPlaceholders})
       `;
       const [rows] = await pool.query<RowDataPacket[]>(rowsQuery, pairParams);
@@ -50,7 +76,7 @@ export async function GET(request: Request) {
       // First Load Optimization: Get the latest inserted record's season
       const latestSeasonQuery = `
         SELECT season 
-        FROM nce_transactions 
+        FROM auction_confirmations 
         WHERE season IS NOT NULL 
         ORDER BY id DESC 
         LIMIT 1
@@ -60,8 +86,8 @@ export async function GET(request: Request) {
       if (latestRow.length > 0) {
         initialSeasonDetected = latestRow[0].season;
         query = `
-          SELECT * 
-          FROM nce_transactions 
+          SELECT ${SELECT_COLUMNS}
+          FROM auction_confirmations 
           WHERE weight > 0 AND season = ?
           ORDER BY sale_number ASC
         `;
@@ -69,8 +95,8 @@ export async function GET(request: Request) {
       } else {
          // Fallback if table is empty but has weight > 0
          query = `
-          SELECT * 
-          FROM nce_transactions 
+          SELECT ${SELECT_COLUMNS}
+          FROM auction_confirmations 
           WHERE weight > 0 AND season IS NOT NULL
           ORDER BY season DESC, sale_number ASC
         `;
@@ -80,8 +106,8 @@ export async function GET(request: Request) {
       const seasons = seasonsParam.split(',');
       const placeholders = seasons.map(() => '?').join(',');
       query = `
-        SELECT * 
-        FROM nce_transactions 
+        SELECT ${SELECT_COLUMNS}
+        FROM auction_confirmations 
         WHERE weight > 0 AND season IN (${placeholders})
         ORDER BY season DESC, sale_number ASC
       `;
@@ -91,7 +117,7 @@ export async function GET(request: Request) {
     const [rows] = await pool.query<RowDataPacket[]>(query, params);
     
     // Fetch available seasons for the dropdown
-    const seasonsQuery = `SELECT DISTINCT season FROM nce_transactions WHERE season IS NOT NULL ORDER BY season DESC`;
+    const seasonsQuery = `SELECT DISTINCT season FROM auction_confirmations WHERE season IS NOT NULL ORDER BY season DESC`;
     const [seasonRows] = await pool.query<RowDataPacket[]>(seasonsQuery);
     const availableSeasons = seasonRows.map(row => row.season);
 

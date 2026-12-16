@@ -22,11 +22,12 @@ import {
   RefreshCw
 } from 'lucide-react';
 import * as xlsx from 'xlsx';
+import { CooperativesTab } from '@/components/CooperativesTab';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Rectangle, LineChart, Line } from 'recharts';
 
 // --- Constants & Types ---
 type Unit = 'kg' | 'bag' | 'mt';
-type MainTab = 'position' | 'tracker' | 'contracts' | 'allocations';
+type MainTab = 'position' | 'tracker' | 'contracts' | 'allocations' | 'cooperatives';
 
 const CERTIFICATES_LIST = ["RFA", "CAFE", "EUDR"] as const;
 const PROJECTS_LIST = ["AAA", "AAA-RS", "NET ZERO"] as const;
@@ -753,8 +754,7 @@ export default function CertificationsPage() {
       quality: '', grade: '', region: '', certifications: [], blend_id: ''
   });
 
-  const [solFile, setSolFile] = useState<File | null>(null);
-  const [dnpFile, setDnpFile] = useState<File | null>(null);
+  const [isSyncingContracts, setIsSyncingContracts] = useState(false);
   const [purchaseFile, setPurchaseFile] = useState<File | null>(null);
 
   const [manualSaleForm, setManualSaleForm] = useState({
@@ -1464,20 +1464,33 @@ export default function CertificationsPage() {
     }
   };
   const COBRA_SERVICE = process.env.NEXT_PUBLIC_COBRA_MICROSERVICE_URL;
-  const handleUploadSol = async () => {
-    if (!solFile) return;
-    const formData = new FormData();
-    formData.append('sol_file', solFile);
-    if (dnpFile) formData.append('daily_net_position_file', dnpFile);
-
+  // Pulls new contracts from the logistics report (SQL Server) and adds any whose Sale Ctr. is not in sale_contract yet.
+  const handleSyncContracts = async () => {
+    if (isSyncingContracts) return;
+    setIsSyncingContracts(true);
     try {
-      const response = await fetch(COBRA_SERVICE+'/api/upload_sol_report', { method: 'POST', body: formData });
-      if (!response.ok) throw new Error("Failed to upload reports.");
-      alert("Reports uploaded successfully!");
-      setIsUploadPanelOpen(false);
-      window.location.reload();
+      const response = await fetch('/api/sync_contracts', { method: 'POST' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Failed to sync contracts.');
+
+      const created: any[] = result.created || [];
+      const skipped: any[] = result.skipped || [];
+      if (created.length === 0 && skipped.length === 0) {
+        showToast('success', 'Contracts up to date', `No new contracts found (${result.scanned ?? 0} report rows checked).`);
+      } else {
+        const lines = [
+          `${created.length} new contract${created.length === 1 ? '' : 's'} added: ${created.slice(0, 8).map(c => c.contract_number).join(', ')}${created.length > 8 ? '…' : ''}`,
+        ];
+        if (skipped.length > 0) lines.push(`${skipped.length} skipped: ${skipped.slice(0, 3).map(s => `${s.contract_number} (${s.reason})`).join('; ')}${skipped.length > 3 ? '…' : ''}`);
+        const multi = created.filter(c => c.source_rows > 1).length;
+        if (multi > 0) lines.push(`${multi} had several report rows, so their MT was summed.`);
+        showToast(skipped.length > 0 ? 'warning' : 'success', 'Contracts synced', lines.join(' · '));
+      }
+      await fetchData(true);
     } catch (error: any) {
-      alert(`Error: ${error.message}`);
+      showToast('error', 'Contract sync failed', error.message);
+    } finally {
+      setIsSyncingContracts(false);
     }
   };
 
@@ -2557,14 +2570,11 @@ export default function CertificationsPage() {
                 <button onClick={() => setIsPurchaseModalOpen(true)} disabled={!purchaseFile} className="w-full bg-[#51534a] text-white px-4 py-2 rounded text-sm font-medium">Next</button>
               </div>
               <div className="flex-1 p-6 flex flex-col gap-6 bg-white/50 border-l border-[#D6D2C4]">
-                <div><h3 className="font-bold text-[#51534a] text-sm">Add Sales & Daily Position</h3></div>
-                <div className="grid grid-cols-1 gap-4">
-                  <FileDropZone label="SOL Report *" accept=".xls,.xlsx" file={solFile} onFileAdded={setSolFile} onRemoveFile={() => setSolFile(null)} />
-                  <FileDropZone label="Daily Net Position (Optional)" accept=".xls,.xlsx" file={dnpFile} onFileAdded={setDnpFile} onRemoveFile={() => setDnpFile(null)} />
-                  {solFile && <button onClick={handleUploadSol} className="w-full bg-[#007680] text-white px-4 py-2 rounded text-sm font-medium flex justify-center items-center gap-2"><CloudUpload size={16}/> Upload Reports</button>}
+                <div>
+                  <h3 className="font-bold text-[#51534a] text-sm">Add Sales</h3>
+                  <p className="mt-1 text-xs text-[#968C83]">Contracts are now pulled automatically: use "Sync Contracts" on the Contracts tab.</p>
                 </div>
-                <div className="flex items-center gap-4 my-2"><div className="h-px bg-[#D6D2C4] flex-1"></div><span className="text-[10px] font-bold text-[#968C83]">OR</span><div className="h-px bg-[#D6D2C4] flex-1"></div></div>
-                <button onClick={() => setIsManualSalesModalOpen(true)} disabled={!!solFile} className="w-full bg-white border-2 border-[#007680] text-[#007680] px-4 py-2 rounded text-sm font-bold">Manual Entry</button>
+                <button onClick={() => setIsManualSalesModalOpen(true)} className="w-full bg-white border-2 border-[#007680] text-[#007680] px-4 py-2 rounded text-sm font-bold">Manual Entry</button>
               </div>
             </div>
           </div>
@@ -2685,7 +2695,7 @@ export default function CertificationsPage() {
               </div>
               Certification Position
             </h1>
-            <p className="hidden lg:block text-[#968C83] text-xs">Certification, Tracker, Contracts & allocations</p>
+            <p className="hidden lg:block text-[#968C83] text-xs">Certification, Tracker, Contracts, allocations & cooperatives</p>
           </div>
           
           <div className="flex items-center gap-2">
@@ -2764,6 +2774,15 @@ export default function CertificationsPage() {
             }`}
           >
             <FileCheck size={16} /> Allocations
+          </button>
+
+          <button
+            onClick={() => setActiveTab('cooperatives')}
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-4 transition-colors whitespace-nowrap ${
+              activeTab === 'cooperatives' ? 'border-[#007680] text-[#007680]' : 'border-transparent text-[#968C83] hover:text-[#51534a] hover:border-[#968C83]/30'
+            }`}
+          >
+            <MapPin size={16} /> Cooperatives
           </button>
         </div>
 
@@ -3430,6 +3449,17 @@ export default function CertificationsPage() {
                       </div>
                   </div>
 
+                  <div className="flex items-center gap-2 shrink-0">
+                  <button
+                      type="button"
+                      onClick={handleSyncContracts}
+                      disabled={isSyncingContracts}
+                      className="flex items-center gap-2 rounded-lg bg-[#007680] px-4 py-1.5 text-sm font-bold text-white shadow-sm hover:bg-[#007680]/90 disabled:opacity-60"
+                      title="Fetch new contracts from the logistics report"
+                  >
+                      <RefreshCw size={14} className={isSyncingContracts ? 'animate-spin' : ''} />
+                      {isSyncingContracts ? 'Syncing…' : 'Sync Contracts'}
+                  </button>
                   <label className="flex items-center gap-3 cursor-pointer bg-white px-4 py-1.5 border border-[#D6D2C4] rounded-lg hover:bg-[#F5F5F3] transition-colors shadow-sm shrink-0">
                       <input 
                           type="checkbox" 
@@ -3439,6 +3469,7 @@ export default function CertificationsPage() {
                       />
                       <span className="text-sm font-bold text-[#51534a]">Show All Contracts</span>
                   </label>
+                  </div>
               </div>
 
               <Card className="flex min-h-[160px] flex-col overflow-hidden border-none shadow-md">
@@ -3612,6 +3643,16 @@ export default function CertificationsPage() {
             </div>
           )}
 
+
+          {/* --- cooperatives TAB (auction_confirmations) --- */}
+          {activeTab === "cooperatives" && (
+            <CooperativesTab
+              unit={unit}
+              unitLabel={unitText(unit)}
+              toUnit={(kg) => convertQty(kg, unit)}
+              fmt={(kg) => formatQty(kg, unit)}
+            />
+          )}
 
           {/* --- allocations TAB --- */}
           {activeTab === "allocations" && (
