@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import * as xlsx from 'xlsx';
 import { CooperativesTab } from '@/components/CooperativesTab';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Rectangle, LineChart, Line } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LineChart, Line, Cell, LabelList } from 'recharts';
 
 // --- Constants & Types ---
 type Unit = 'kg' | 'bag' | 'mt';
@@ -39,9 +39,8 @@ const TRACKER_TOP_HOLDERS = 8;
 const TRACKER_HOLDER_COLORS = ["#007680", "#B9975B", "#51534a", "#A4DBE8", "#5B3427", "#97D700", "#E07A5F", "#6C8EAD"];
 const TRACKER_OTHER_COLOR = "#D6D2C4";
 
-// "Show CAFE only" mode: password required to switch it on or off, and where the choice is remembered.
+// "Show CAFE only" mode: on every time the page opens; the password is required to switch it off (or back on).
 const CAFE_ONLY_PASSWORD = "le_mos_de_Pas";
-const CAFE_ONLY_STORAGE_KEY = "certification_position.cafe_only";
 
 type CertType = (typeof CERT_FILTERS)[number];
 type TrackerCertType = CertType | "ALL";
@@ -680,19 +679,14 @@ function TrackerDonutChart({ data, unit, emptyText = "No cooperative data availa
 
 export default function CertificationsPage() {
   const [activeTab, setActiveTab] = useState<MainTab>('position');
-  const [activeCert, setActiveCert] = useState<CertType>('RFA');
+  const [activeCert, setActiveCert] = useState<CertType>('CAFE');
 
-  // "Show CAFE only": limits Executive Summary, Positions and Contracts to CAFE. Switching it either way needs the password.
-  const [cafeOnly, setCafeOnly] = useState(false);
+  // "Show CAFE only": limits Executive Summary, Positions and Contracts to CAFE. On by default every time the page opens;
+  // switching it either way needs the password.
+  const [cafeOnly, setCafeOnly] = useState(true);
   const [cafePasswordPrompt, setCafePasswordPrompt] = useState<{ open: boolean; nextValue: boolean }>({ open: false, nextValue: false });
   const [cafePasswordInput, setCafePasswordInput] = useState('');
   const [cafePasswordError, setCafePasswordError] = useState(false);
-
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem(CAFE_ONLY_STORAGE_KEY) === 'true') setCafeOnly(true);
-    } catch { /* storage unavailable — default to off */ }
-  }, []);
 
   useEffect(() => {
     if (cafeOnly) setActiveCert('CAFE');
@@ -705,7 +699,6 @@ export default function CertificationsPage() {
     }
     const next = cafePasswordPrompt.nextValue;
     setCafeOnly(next);
-    try { window.localStorage.setItem(CAFE_ONLY_STORAGE_KEY, String(next)); } catch { /* not persisted */ }
     setCafePasswordPrompt({ open: false, nextValue: next });
     setCafePasswordInput('');
     setCafePasswordError(false);
@@ -1061,20 +1054,6 @@ export default function CertificationsPage() {
   
   const trackerTableColumns = useMemo(() => getTrackerColumns(trackerPrimaryCert, unit), [trackerPrimaryCert, unit]);
 
-  // Cooperative concentration (donut): volume of the visible lots, grouped by cooperative.
-  const trackerCooperativeRows = useMemo(() => {
-    const coops = trackerVisibleStocks.reduce<Record<string, number>>((acc, stock) => {
-      const coop = displayText(stock.cooperative || stock.wet_mill || "Unspecified", "Unspecified");
-      acc[coop] = (acc[coop] || 0) + getEffectiveWeight(stock, trackerPrimaryCert);
-      return acc;
-    }, {});
-
-    return (Object.entries(coops) as [string, number][])
-      .map(([name, value]) => ({ name, value: asNumber(value) }))
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 6);
-  }, [trackerVisibleStocks, trackerPrimaryCert]);
-
   // Allocated kg per stock lot, per certificate (from the declarations).
   const allocatedByStock = useMemo(() => {
     const map = new Map<number, Record<string, number>>();
@@ -1107,37 +1086,51 @@ export default function CertificationsPage() {
     return { top, hasOther: ranked.length > TRACKER_TOP_HOLDERS };
   };
 
-  // ALL view: one stacked bar per certificate (available volume), segmented by certificate holder.
-  const trackerCertStackChart = useMemo(() => {
-    const byCert: Record<string, Record<string, number>> = {};
-    const holderTotals: Record<string, number> = {};
-    CERT_FILTERS.forEach(cert => {
-      byCert[cert] = {};
-      trackerVisibleStocks.forEach(stock => {
-        if (!matchesTrackerCert(stock, cert)) return;
-        const kg = getStockAvailableKg(stock, [cert]);
-        if (kg <= 0) return;
-        const holder = getTrackerHolderLabel(stock, cert);
-        byCert[cert][holder] = (byCert[cert][holder] || 0) + kg;
-        holderTotals[holder] = (holderTotals[holder] || 0) + kg;
-      });
-    });
+  // Available (unallocated) kg per visible lot for the current view: counted against the selected
+  // certificates, or against every certificate the lot carries when none is selected.
+  const trackerLotAvailability = useMemo(() => {
+    return trackerVisibleStocks
+      .map(stock => {
+        const certs: CertType[] = trackerCerts.length > 0
+          ? (trackerCerts as CertType[])
+          : CERT_FILTERS.filter(cert => matchesTrackerCert(stock, cert));
+        return { stock, certs, kg: certs.length > 0 ? getStockAvailableKg(stock, certs) : 0 };
+      })
+      .filter(lot => lot.kg > 0);
+  }, [trackerVisibleStocks, trackerCerts, getStockAvailableKg]);
 
-    const { top, hasOther } = topHoldersWithOther(holderTotals);
-    const keys = hasOther ? [...top, "Other"] : top;
-    const topSet = new Set(top);
-    const rows = CERT_FILTERS.map(cert => {
-      const row: Record<string, any> = { cert };
-      keys.forEach(k => { row[k] = 0; });
-      Object.entries(byCert[cert]).forEach(([holder, kg]) => {
-        const key = topSet.has(holder) ? holder : "Other";
-        row[key] += convertQty(kg, unit);
-      });
-      row.__top = [...keys].reverse().find(k => row[k] > 0) ?? null; // topmost visible segment gets the rounded corners
-      return row;
+  // Bar chart: available volume per cooperative (top holders by volume, the rest grouped as "Other").
+  const trackerCooperativeBarChart = useMemo(() => {
+    const totals: Record<string, number> = {};
+    trackerLotAvailability.forEach(({ stock, kg }) => {
+      const coop = displayText(stock.cooperative || stock.wet_mill || "Unspecified", "Unspecified");
+      totals[coop] = (totals[coop] || 0) + kg;
     });
-    return { rows, keys };
-  }, [trackerVisibleStocks, getStockAvailableKg, unit]);
+    const totalKg = Object.values(totals).reduce((sum, v) => sum + v, 0);
+    const { top, hasOther } = topHoldersWithOther(totals);
+    const topSet = new Set(top);
+    const rows = top.map(name => ({ name, value: convertQty(totals[name], unit) }));
+    if (hasOther) {
+      const otherKg = Object.entries(totals).filter(([name]) => !topSet.has(name)).reduce((sum, [, v]) => sum + v, 0);
+      rows.push({ name: "Other", value: convertQty(otherKg, unit) });
+    }
+    return { rows, totalKg };
+  }, [trackerLotAvailability, unit]);
+
+  // Donut: holder concentration. Available kg held by Kenyacof vs every other holder.
+  // A lot is Kenyacof's when Kenyacof holds any of the certificates it is counted under.
+  const trackerHolderConcentrationRows = useMemo(() => {
+    let kenyacof = 0;
+    let others = 0;
+    trackerLotAvailability.forEach(({ stock, certs, kg }) => {
+      if (certs.some(cert => /kenyacof/i.test(getTrackerHolderLabel(stock, cert)))) kenyacof += kg;
+      else others += kg;
+    });
+    return [
+      { name: "Kenyacof", value: kenyacof, color: "#007680" },
+      { name: "Others", value: others, color: "#B9975B" },
+    ].filter(row => row.value > 0);
+  }, [trackerLotAvailability]);
 
   // Pie: total available (unallocated) purchased volume per certificate, for the visible lots. Values in kg.
   const trackerCertAvailableRows = useMemo(() => {
@@ -1163,27 +1156,6 @@ export default function CertificationsPage() {
       .sort()
       .map(day => ({ date: day, label: formatDateDisplay(day), value: convertQty(byDate[day], unit) }));
   }, [trackerVisibleStocks, trackerPrimaryCert, unit]);
-
-  // Specific certificate(s) selected: one bar per certificate holder (available volume).
-  const trackerHolderBarChart = useMemo(() => {
-    if (trackerCerts.length === 0) return [];
-    const totals: Record<string, number> = {};
-    trackerVisibleStocks.forEach(stock => {
-      const kg = getStockAvailableKg(stock, trackerCerts as CertType[]);
-      if (kg <= 0) return;
-      const holder = getTrackerHolderLabel(stock, trackerPrimaryCert);
-      totals[holder] = (totals[holder] || 0) + kg;
-    });
-    const { top, hasOther } = topHoldersWithOther(totals);
-    const topSet = new Set(top);
-    const rows = top.map(holder => ({ holder, value: convertQty(totals[holder], unit) }));
-    if (hasOther) {
-      const otherKg = Object.entries(totals).filter(([h]) => !topSet.has(h)).reduce((s, [, v]) => s + v, 0);
-      rows.push({ holder: "Other", value: convertQty(otherKg, unit) });
-    }
-    return rows;
-  }, [trackerCerts, trackerVisibleStocks, trackerPrimaryCert, getStockAvailableKg, unit]);
-
 
   const trackerVisibleRecordCount = trackerVisibleStocks.length;
   const trackerVisibleDateLabel = formatRangeLabel(trackerDateStartFilter, trackerDateEndFilter);
@@ -3174,48 +3146,33 @@ export default function CertificationsPage() {
                       </div>
                     </div>
 
-                    {/* Available volume chart: ALL -> one stacked bar per certificate, segmented by holder;
-                        specific certificate(s) -> one bar per certificate holder */}
+                    {/* Available volume by cooperative */}
                     <div className="mt-2 flex min-h-[200px] flex-1 flex-col rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
-                      <div className="mb-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">
-                        {trackerCerts.length === 0 ? 'Available volume by certificate' : `Available volume by certificate holder · ${trackerSelectedLabel}`} ({unitText(unit)})
+                      <div className="mb-1 flex shrink-0 items-center justify-between gap-3">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#968C83]">
+                          Available volume by cooperative · {trackerSelectedLabel} ({unitText(unit)})
+                        </div>
+                        <div className="whitespace-nowrap rounded-full bg-[#007680] px-3 py-0.5 text-xs font-bold text-white" title="Total available volume in this view">
+                          Total: {formatQty(trackerCooperativeBarChart.totalKg, unit)} {unitText(unit)}
+                        </div>
                       </div>
                       <div className="relative min-h-0 flex-1">
                        <div className="absolute inset-0">
-                        {trackerCerts.length === 0 ? (
-                          trackerCertStackChart.keys.length === 0 ? (
-                            <div className="flex h-full items-center justify-center text-sm italic text-[#968C83]">No available volume in this view.</div>
-                          ) : (
-                            <ResponsiveContainer width="100%" height="100%">
-                              <BarChart data={trackerCertStackChart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#D6D2C4" />
-                                <XAxis dataKey="cert" tick={{ fontSize: 11, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} />
-                                <YAxis tick={{ fontSize: 10, fill: '#968C83' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatNumber(v)} width={70} />
-                                <Tooltip formatter={(v: number) => `${formatNumber(v, unit === 'mt' ? 2 : 0)} ${unitText(unit)}`} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
-                                <Legend wrapperStyle={{ fontSize: 10 }} iconType="circle" iconSize={8} />
-                                {trackerCertStackChart.keys.map((key, i) => (
-                                  <Bar
-                                    key={key}
-                                    dataKey={key}
-                                    stackId="available"
-                                    fill={key === 'Other' ? TRACKER_OTHER_COLOR : TRACKER_HOLDER_COLORS[i % TRACKER_HOLDER_COLORS.length]}
-                                    maxBarSize={56}
-                                    shape={(props: any) => <Rectangle {...props} radius={props.payload?.__top === key ? [6, 6, 0, 0] : [0, 0, 0, 0]} />}
-                                  />
-                                ))}
-                              </BarChart>
-                            </ResponsiveContainer>
-                          )
-                        ) : trackerHolderBarChart.length === 0 ? (
+                        {trackerCooperativeBarChart.rows.length === 0 ? (
                           <div className="flex h-full items-center justify-center text-sm italic text-[#968C83]">No available volume in this view.</div>
                         ) : (
                           <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={trackerHolderBarChart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                            <BarChart data={trackerCooperativeBarChart.rows} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
                               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#D6D2C4" />
-                              <XAxis dataKey="holder" interval={0} angle={-30} textAnchor="end" height={70} tick={{ fontSize: 10, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} />
+                              <XAxis dataKey="name" interval={0} angle={-30} textAnchor="end" height={70} tick={{ fontSize: 10, fill: '#51534a' }} tickLine={false} axisLine={{ stroke: '#D6D2C4' }} />
                               <YAxis tick={{ fontSize: 10, fill: '#968C83' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatNumber(v)} width={70} />
                               <Tooltip formatter={(v: number) => [`${formatNumber(v, unit === 'mt' ? 2 : 0)} ${unitText(unit)}`, 'Available']} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
-                              <Bar dataKey="value" fill="#007680" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                              <Bar dataKey="value" fill="#007680" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                                {trackerCooperativeBarChart.rows.map((row) => (
+                                  <Cell key={row.name} fill={row.name === 'Other' ? TRACKER_OTHER_COLOR : '#007680'} />
+                                ))}
+                                <LabelList dataKey="value" position="top" formatter={(v: number) => formatNumber(v, unit === 'mt' ? 2 : 0)} style={{ fontSize: 10, fontWeight: 700, fill: '#51534a' }} />
+                              </Bar>
                             </BarChart>
                           </ResponsiveContainer>
                         )}
@@ -3225,10 +3182,11 @@ export default function CertificationsPage() {
 
                     <div className="mt-2 grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="min-w-0 rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
-                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">Cooperative concentration</div>
+                        <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#968C83]">Holder concentration</div>
                         <TrackerDonutChart
-                           data={trackerCooperativeRows.map((row: { name: string; value: number }, i: number) => ({ ...row, color: ["#007680", "#B9975B", "#51534a", "#968C83", "#A4DBE8", "#5B3427"][i % 6] }))}
+                           data={trackerHolderConcentrationRows}
                            unit={unit}
+                           emptyText="No available volume in this view."
                         />
                       </div>
                       <div className="min-w-0 rounded-2xl border border-[#D6D2C4] bg-[#F5F5F3] p-3">
